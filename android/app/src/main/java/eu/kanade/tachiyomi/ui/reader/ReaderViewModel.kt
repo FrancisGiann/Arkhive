@@ -83,6 +83,7 @@ import mihon.readingapp.fixtures.OriginalDemoSource
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.interactor.GetChapterSummaryByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
@@ -120,6 +121,7 @@ class ReaderViewModel(
     private val trackChapter: TrackChapter,
     private val getManga: GetManga,
     private val getChaptersByMangaId: GetChaptersByMangaId,
+    private val getChapterSummaryByMangaId: GetChapterSummaryByMangaId,
     private val getNextChapters: GetNextChapters,
     private val upsertHistory: UpsertHistory,
     private val updateChapter: UpdateChapter,
@@ -368,6 +370,15 @@ class ReaderViewModel(
 
                 chapterList = loadChapterList()
                 loadChapter(loader!!, chapterList.first { chapterId == it.chapter.id })
+                val chapterCount = try {
+                    getChapterSummaryByMangaId.await(manga.id).chapterCount.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logcat(LogPriority.WARN, e)
+                    null
+                }
+                mutableState.update { it.copy(chapterCount = chapterCount) }
             } catch (e: Throwable) {
                 if (e is CancellationException) {
                     throw e
@@ -776,6 +787,16 @@ class ReaderViewModel(
         loadAdjacent(prevChapter)
     }
 
+    fun chapterChoices(): List<Chapter> =
+        if (::chapterList.isInitialized) chapterList.map { it.chapter } else emptyList()
+
+    suspend fun loadSelectedChapter(id: Long) {
+        if (!::chapterList.isInitialized || state.value.isLoadingAdjacentChapter) return
+        val chapter = chapterList.firstOrNull { it.chapter.id == id } ?: return
+        if (chapter == state.value.currentChapter) return
+        loadAdjacent(chapter)
+    }
+
     /**
      * Returns the currently active chapter.
      */
@@ -1118,6 +1139,7 @@ class ReaderViewModel(
         val bookmarked: Boolean = false,
         val isLoadingAdjacentChapter: Boolean = false,
         val currentPage: Int = -1,
+        val chapterCount: Int? = null,
 
         /**
          * Viewer used to display the pages (pager, webtoon, ...).

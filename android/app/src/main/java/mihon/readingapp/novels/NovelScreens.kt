@@ -60,23 +60,59 @@ import mihon.icons.materialsymbols.rounded.Info
 import mihon.icons.materialsymbols.rounded.LocalLibrary
 import mihon.icons.materialsymbols.rounded.Public
 import mihon.readingapp.novels.lnreader.LnReaderUnapprovedCoverOriginException
+import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.pluralStringResource
+import tachiyomi.presentation.core.i18n.stringResource
 
 class NovelCatalogScreen(private val sourceId: String) : Screen() {
     @Composable override fun Content() = NovelCatalog(sourceId)
 }
 
-@Composable fun NovelSourceList() {
-    val nav=LocalNavigator.currentOrThrow
-    val registry=currentNovelSources()
+@Composable
+fun NovelSourceList(searchQuery: String = "") {
+    val nav = LocalNavigator.currentOrThrow
+    val registry = currentNovelSources()
     LaunchedEffect(registry) { registry.refreshAvailableSources() }
     val sources by registry.availableState.collectAsStateWithLifecycle()
-    LazyColumn(Modifier.fillMaxSize().background(Ink.Canvas),contentPadding=PaddingValues(24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        item {InkKicker("Online text sources");Text("Read actual chapters in Arkhive, with saved progress and optional offline batches.",color=Ink.Muted,fontSize=12.sp,modifier=Modifier.padding(top=8.dp))}
-        items(sources,key={it.id}) {source->Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.Panel).clickable {nav.push(NovelCatalogScreen(source.id))}.padding(18.dp)) {
-            Text(source.name,color=Ink.Text,style=MaterialTheme.typography.titleMedium)
-            Text(if(source.id=="wikisource.en") "English · Wikisource · built in" else if(source.id.startsWith("lnreader.")) "${(source as? LnReaderNovelSource)?.site.orEmpty()} · LNReader extension" else "Controlled original test source",color=Ink.Muted,fontSize=12.sp,modifier=Modifier.padding(top=8.dp))
-        }}
-        item {Text("Installed novel sources use a separate text contract. Manage novel repositories and extensions in Settings → Browse.",color=Ink.Muted,fontSize=11.sp)}
+    val term = searchQuery.trim()
+    val matches = remember(sources, term) {
+        sources.filter {
+            term.isEmpty() || it.name.contains(term, ignoreCase = true) ||
+                it.site.contains(term, ignoreCase = true) || it.id.contains(term, ignoreCase = true)
+        }
+    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(term) { listState.scrollToItem(0) }
+    LazyColumn(
+        Modifier.fillMaxSize().background(Ink.Canvas),
+        state = listState,
+        contentPadding = PaddingValues(24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (term.isEmpty()) item {
+            InkKicker("Online text sources")
+            Text("Read actual chapters in Arkhive, with saved progress and optional offline batches.", color = Ink.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+        if (matches.isEmpty() && term.isNotEmpty()) item { Text("No matching sources", color = Ink.Muted) }
+        items(matches, key = { it.id }) { source ->
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.Panel)
+                    .clickable { nav.push(NovelCatalogScreen(source.id)) }.padding(18.dp),
+            ) {
+                Text(source.name, color = Ink.Text, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (source.id == "wikisource.en") "English · Wikisource · built in"
+                    else if (source.id.startsWith("lnreader.")) "${(source as? LnReaderNovelSource)?.site.orEmpty()} · LNReader extension"
+                    else "Controlled original test source",
+                    color = Ink.Muted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+        if (term.isEmpty()) item {
+            Text("Installed novel sources use a separate text contract. Manage novel repositories and extensions in Settings → Browse.", color = Ink.Muted, fontSize = 11.sp)
+        }
     }
 }
 
@@ -227,7 +263,7 @@ class NovelDetailScreen(private val sourceId:String,private val path:String) : S
                                 InkKicker("Source edition", color = Ink.HeroMuted)
                                 n.detail.author?.let { Text(it, color = Ink.HeroMuted, fontSize = 12.sp) }
                                 Text(
-                                    "${runCatching { sourceRegistry.get(sourceId).name }.getOrDefault("Saved novel source")} · ${chapters.size} chapters",
+                                    runCatching { sourceRegistry.get(sourceId).name }.getOrDefault("Saved novel source"),
                                     color = Ink.HeroMuted,
                                     fontSize = 11.sp,
                                 )
@@ -298,7 +334,17 @@ class NovelDetailScreen(private val sourceId:String,private val path:String) : S
                     }
                     novel?.let { n ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            InkKicker("Chapters")
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                InkKicker(stringResource(MR.strings.chapters))
+                                Text(
+                                    pluralStringResource(MR.plurals.manga_num_chapters, n.totalChapters, n.totalChapters),
+                                    color = Ink.Muted,
+                                    fontSize = 11.sp,
+                                )
+                            }
                             TextButton(onClick = { refresh++ }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text("Refresh") }
                         }
                         Button(

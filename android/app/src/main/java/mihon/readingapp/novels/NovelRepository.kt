@@ -303,11 +303,8 @@ class NovelRepository internal constructor(private val context: Context, val sou
         val target = withContext(Dispatchers.IO) {
             lock.withLock {
                 val novel = novelLocked(novelId) ?: return@withLock null
-                val current = activeChapterLocked(currentChapterId)?.takeIf { it.novelId == novelId } ?: return@withLock null
-                val next = db.rawQuery(
-                    "SELECT * FROM novel_chapters WHERE novel_id=? AND active=1 AND position>? ORDER BY position LIMIT 1",
-                    arrayOf(novelId, current.position.toString()),
-                ).use { cursor -> if (cursor.moveToFirst()) chapterFrom(cursor) else null } ?: return@withLock null
+                val nextId = nextChapterIdLocked(novelId, currentChapterId) ?: return@withLock null
+                val next = activeChapterLocked(nextId) ?: return@withLock null
                 if (next.downloaded || next.cached) return@withLock null
                 val queued = db.rawQuery("SELECT 1 FROM novel_queue WHERE id=? LIMIT 1", arrayOf(next.id)).use { it.moveToFirst() }
                 if (queued) return@withLock null
@@ -526,8 +523,25 @@ class NovelRepository internal constructor(private val context: Context, val sou
         c.optional("last_chapter"), c.long("last_read"), c.getDouble(c.getColumnIndexOrThrow("current_progress")),
         c.int("chapter_count"), c.int("read_count"), c.getDouble(c.getColumnIndexOrThrow("whole_progress")),
         c.int("saved_count"))
-    private fun chaptersLocked(novel: String, activeOnly: Boolean = true): List<ChapterState> =
-        db.rawQuery("SELECT * FROM novel_chapters WHERE novel_id=?${if (activeOnly) " AND active=1" else ""} ORDER BY position", arrayOf(novel)).use { c -> buildList { while(c.moveToNext()) add(chapterFrom(c)) } }
+    private fun chaptersLocked(novel: String, activeOnly: Boolean = true): List<ChapterState> {
+        val chapters = db.rawQuery(
+            "SELECT * FROM novel_chapters WHERE novel_id=?${if (activeOnly) " AND active=1" else ""} ORDER BY position, id",
+            arrayOf(novel),
+        ).use { c -> buildList { while (c.moveToNext()) add(chapterFrom(c)) } }
+        return if (activeOnly) chapters.inReadingOrder() else chapters
+    }
+    private fun nextChapterIdLocked(novel: String, current: String): String? {
+        val order = db.rawQuery(
+            "SELECT id, number FROM novel_chapters WHERE novel_id=? AND active=1 ORDER BY position, id",
+            arrayOf(novel),
+        ).use { cursor ->
+            buildList<Pair<String, Double?>> {
+                while (cursor.moveToNext()) add(cursor.getString(0) to if (cursor.isNull(1)) null else cursor.getDouble(1))
+            }
+        }.inReadingOrder { it.second }
+        val index = order.indexOfFirst { it.first == current }
+        return if (index >= 0) order.getOrNull(index + 1)?.first else null
+    }
     private fun chapterLocked(id: String): ChapterState? = db.rawQuery("SELECT * FROM novel_chapters WHERE id=?", arrayOf(id)).use { if(it.moveToFirst()) chapterFrom(it) else null }
     private fun activeChapterLocked(id: String): ChapterState? = db.rawQuery("SELECT * FROM novel_chapters WHERE id=? AND active=1", arrayOf(id)).use { if(it.moveToFirst()) chapterFrom(it) else null }
     private fun chapterFrom(c: Cursor): ChapterState {

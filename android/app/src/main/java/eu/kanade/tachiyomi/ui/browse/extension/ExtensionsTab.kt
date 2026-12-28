@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.browse.extension
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,10 +49,6 @@ fun extensionsTab(
         ),
         content = { contentPadding, _ ->
             val state by extensionsViewModel.state.collectAsStateWithLifecycle()
-
-            BackHandler(enabled = state.searchQuery != null) {
-                extensionsViewModel.search(null)
-            }
 
             ExtensionScreen(
                 state = state,

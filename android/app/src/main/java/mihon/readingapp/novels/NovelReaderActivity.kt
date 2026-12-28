@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +46,7 @@ import kotlinx.coroutines.*
 import mihon.app.di.appGraph
 import mihon.readingapp.books.BookAutoController
 import mihon.readingapp.design.Ink
+import mihon.readingapp.design.ReaderSeekSlider
 import mihon.readingapp.design.SharedTextAppearancePanel
 import mihon.readingapp.design.SharedTextAppearancePreview
 import mihon.readingapp.settings.InkSettingsTheme
@@ -57,6 +59,9 @@ import mihon.icons.materialsymbols.automirroredrounded.FormatListBulleted
 import mihon.icons.materialsymbols.rounded.Bookmark
 import mihon.icons.materialsymbols.rounded.KeyboardArrowLeft
 import mihon.icons.materialsymbols.rounded.KeyboardArrowRight
+import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.pluralStringResource
+import tachiyomi.presentation.core.i18n.stringResource
 import kotlin.math.roundToInt
 
 private data class NovelReturnPoint(val chapterId: String, val progression: Double)
@@ -912,6 +917,7 @@ class NovelReaderActivity : BaseActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable private fun Footer() {
+        val compact = LocalConfiguration.current.screenHeightDp < 480
         val palette = remember(appearanceVersion, novel?.id, dark) { readerPalette() }
         val paper = Color(palette.paper)
         val ink = Color(palette.text)
@@ -927,23 +933,49 @@ class NovelReaderActivity : BaseActivity() {
                 if (ready || body.isNotBlank()) {
                     if (menu) {
                         val index = chapters.indexOfFirst { it.id == current?.id }
+                        var seekPreview by remember(current?.id) { mutableStateOf<Float?>(null) }
+                        val displayedPercent = ((seekPreview ?: (chapterPercent / 100f)) * 100)
+                            .roundToInt().coerceIn(0, 100)
                         Column(
                             Modifier.fillMaxWidth().background(paper)
-                                .padding(horizontal = 24.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                .padding(horizontal = 24.dp, vertical = if (compact) 4.dp else 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 12.dp),
                         ) {
+                            ReaderSeekSlider(
+                                progress = seekPreview ?: (chapterPercent / 100f),
+                                onPreview = {
+                                    auto.pause()
+                                    seekPreview = it
+                                },
+                                onCommit = {
+                                    val target = seekPreview
+                                    seekPreview = null
+                                    if (target != null && ready && !viewportReflowPending && !pageDragActive &&
+                                        typographyPreviewProgress == null &&
+                                        (if (pagedLayout) web.endX() else web.end()) > 0
+                                    ) {
+                                        auto.pause()
+                                        userGestureSerial++
+                                        clearChromeViewportAnchor()
+                                        progressHandler.removeCallbacks(persistAfterScroll)
+                                        restoreViewportProgress(target.toDouble())
+                                        updateChapterPercent()
+                                        progressHandler.postDelayed(persistAfterScroll, 1500)
+                                    }
+                                },
+                                onCancel = { seekPreview = null },
+                                enabled = ready && !viewportReflowPending && !pageDragActive &&
+                                    typographyPreviewProgress == null && (if (pagedLayout) web.endX() else web.end()) > 0,
+                                description = "Seek chapter progress",
+                                activeColor = ink,
+                                trackColor = ink.copy(alpha = .16f),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Chapter ${(index + 1).coerceAtLeast(0)} of ${chapters.size}", fontSize = 12.sp, color = ink.copy(alpha = .68f))
-                                Text("$chapterPercent%", fontSize = 12.sp, color = ink.copy(alpha = .68f),
-                                    modifier = Modifier.semantics { contentDescription = "Chapter progress, $chapterPercent percent" })
+                                Text("$displayedPercent%", fontSize = 12.sp, color = ink.copy(alpha = .68f),
+                                    modifier = Modifier.semantics { contentDescription = "Chapter progress, $displayedPercent percent" })
                             }
-                            LinearProgressIndicator(
-                                progress = { chapterPercent.coerceIn(0, 100) / 100f },
-                                modifier = Modifier.fillMaxWidth().height(2.dp),
-                                color = ink.copy(alpha = .78f),
-                                trackColor = ink.copy(alpha = .16f),
-                                drawStopIndicator = {},
-                            )
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(footerSurface).heightIn(min = 56.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -985,10 +1017,12 @@ class NovelReaderActivity : BaseActivity() {
                                     Icon(MaterialSymbols.Rounded.KeyboardArrowRight, "Next chapter")
                                 }
                             }
-                            ReaderAutomationStripControl(
-                                auto.state, ready, ::startAutomationFromSheet, { auto.pause() },
-                                Modifier.fillMaxWidth(), statusColor = ink,
-                            )
+                            if (!compact) {
+                                ReaderAutomationStripControl(
+                                    auto.state, ready, ::startAutomationFromSheet, { auto.pause() },
+                                    Modifier.fillMaxWidth(), statusColor = ink,
+                                )
+                            }
                         }
                     } else {
                         Row(
@@ -1047,7 +1081,10 @@ class NovelReaderActivity : BaseActivity() {
                 }
             }
         }},confirmButton={TextButton(onClick={finishTypographyPreview();options=false}){Text("Done")}})
-        if(contents) AlertDialog(onDismissRequest={contents=false},title={Text("Chapters")},text={LazyColumn {
+        if(contents) AlertDialog(onDismissRequest={contents=false},title={
+            val count = novel?.totalChapters
+            Text(if (count != null) pluralStringResource(MR.plurals.manga_num_chapters, count, count) else stringResource(MR.strings.chapters))
+        },text={LazyColumn {
             items(chapters,key={it.id}) {c->TextButton(onClick={contents=false;open(c, deliberateJump = true)}) {Text(c.name+if(c.downloaded) " · saved" else "")}}
         }},confirmButton={TextButton(onClick={contents=false}){Text("Close")}})
     }

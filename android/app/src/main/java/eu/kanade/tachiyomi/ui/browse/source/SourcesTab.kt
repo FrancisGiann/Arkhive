@@ -23,7 +23,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
-fun Screen.sourcesTab(): TabContent {
+fun Screen.sourcesTab(searchQuery: String = ""): TabContent {
     val navigator = LocalNavigator.currentOrThrow
     val viewModel = metroViewModel<SourcesViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -45,6 +45,7 @@ fun Screen.sourcesTab(): TabContent {
         content = { contentPadding, snackbarHostState ->
             SourcesScreen(
                 state = state,
+                searchQuery = searchQuery,
                 contentPadding = contentPadding,
                 onClickItem = { source, listing ->
                     navigator.push(BrowseSourceScreen(source.id, listing.query))

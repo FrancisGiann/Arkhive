@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -14,6 +15,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -41,23 +44,28 @@ import tachiyomi.source.local.isLocal
 @Composable
 fun SourcesScreen(
     state: SourcesViewModel.State,
+    searchQuery: String = "",
     contentPadding: PaddingValues,
     onClickItem: (Source, Listing) -> Unit,
     onClickPin: (Source) -> Unit,
     onLongClickItem: (Source) -> Unit,
 ) {
+    val items = remember(state.items, searchQuery) { state.items.filterSources(searchQuery) }
     when {
         state.isLoading -> LoadingScreen(Modifier.padding(contentPadding))
-        state.isEmpty -> EmptyScreen(
-            stringRes = MR.strings.source_empty_screen,
+        items.isEmpty() -> EmptyScreen(
+            stringRes = if (searchQuery.isBlank()) MR.strings.source_empty_screen else MR.strings.no_results_found,
             modifier = Modifier.padding(contentPadding),
         )
         else -> {
+            val listState = rememberLazyListState()
+            LaunchedEffect(searchQuery) { listState.scrollToItem(0) }
             ScrollbarLazyColumn(
+                state = listState,
                 contentPadding = contentPadding + topSmallPaddingValues,
             ) {
                 items(
-                    items = state.items,
+                    items = items,
                     contentType = {
                         when (it) {
                             is SourceUiModel.Header -> "header"
@@ -201,4 +209,31 @@ fun SourceOptionsDialog(
 sealed interface SourceUiModel {
     data class Item(val source: Source) : SourceUiModel
     data class Header(val language: String) : SourceUiModel
+}
+
+internal fun List<SourceUiModel>.filterSources(query: String): List<SourceUiModel> {
+    val term = query.trim()
+    if (term.isEmpty()) return this
+    return buildList {
+        var header: SourceUiModel.Header? = null
+        var headerAdded = false
+        for (model in this@filterSources) {
+            when (model) {
+                is SourceUiModel.Header -> {
+                    header = model
+                    headerAdded = false
+                }
+                is SourceUiModel.Item -> {
+                    val source = model.source
+                    if (source.visualName.contains(term, ignoreCase = true) || source.id.toString() == term) {
+                        if (!headerAdded) {
+                            header?.let { add(it) }
+                            headerAdded = true
+                        }
+                        add(model)
+                    }
+                }
+            }
+        }
+    }
 }
