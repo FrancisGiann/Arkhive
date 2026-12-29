@@ -490,7 +490,7 @@ private fun MangaScreenSmallImpl(
                         Column {
                         ChapterHeader(
                             enabled = !isAnySelected,
-                            chapterCount = chapters.size,
+                            chapterCount = state.chapters.size,
                             missingChapterCount = state.missingChapterCount,
                             onClick = onFilterClicked,
                         )
@@ -809,7 +809,7 @@ fun MangaScreenLargeImpl(
                             ) {
                                 ChapterHeader(
                                     enabled = !isAnySelected,
-                                    chapterCount = chapters.size,
+                                    chapterCount = state.chapters.size,
                                     missingChapterCount = state.missingChapterCount,
                                     onClick = onFilterButtonClicked,
                                 )

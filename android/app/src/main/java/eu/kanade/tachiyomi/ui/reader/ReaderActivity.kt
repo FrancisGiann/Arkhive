@@ -595,6 +595,7 @@ class ReaderActivity : BaseActivity() {
             updateQuietReaderBounds()
         }
         if(!tools) {
+            val chapters = remember(state.manga?.id, state.currentChapter?.chapter?.id) { viewModel.chapterChoices() }
             if(state.menuVisible) mihon.readingapp.design.StoryboardReaderBars(
                 title=state.manga?.title.orEmpty().substringBefore(" · Original demo"),
                 chapter=state.currentChapter?.chapter?.name.orEmpty().substringBefore(" · Original demo"),
@@ -605,6 +606,21 @@ class ReaderActivity : BaseActivity() {
                 onForward={ readerAutomation.pause();val chapter=state.currentChapter?.chapter?.id
                     if(chapter!=null) state.viewer?.autoAdvanceWithinChapter(chapter,null) },
                 onBackward={readerAutomation.pause();moveToPageIndex((state.currentPage-2).coerceAtLeast(0))},
+                onSeekPage = { index ->
+                    readerAutomation.pause()
+                    moveToPageIndex(index)
+                },
+                chapters = chapters,
+                currentChapterId = state.currentChapter?.chapter?.id,
+                chapterCount = state.chapterCount,
+                onPauseAutomation = { readerAutomation.pause() },
+                onSelectChapter = { id ->
+                    readerAutomation.pause()
+                    lifecycleScope.launch {
+                        viewModel.loadSelectedChapter(id)
+                        if (viewModel.state.value.currentChapter?.chapter?.id == id) moveToPageIndex(0)
+                    }
+                },
                 onMode=viewModel::openReadingModeSelectDialog,onTools={tools=true},onBookmark=viewModel::toggleChapterBookmark,onAuto=onAuto,
                 onNextChapter=::loadNextChapter,onPreviousChapter=::loadPreviousChapter,
                 onTopSize={quietReaderTop=it;updateQuietReaderBounds()},onBottomSize={quietReaderBottom=it;updateQuietReaderBounds()},

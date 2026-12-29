@@ -286,8 +286,6 @@ fun VerticalChapterNavigator(
                     .padding(vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(text = currentPage.toString())
-
                 VerticalSlider(
                     state = state,
                     modifier = Modifier
@@ -298,7 +296,7 @@ fun VerticalChapterNavigator(
                     interactionSource = interactionSource,
                 )
 
-                Text(text = totalPages.toString())
+                Text(text = "$currentPage / $totalPages")
             }
         } else {
             Spacer(Modifier.weight(1f))

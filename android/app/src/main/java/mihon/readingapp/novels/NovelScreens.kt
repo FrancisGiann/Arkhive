@@ -72,23 +72,59 @@ import mihon.readingapp.novels.lnreader.LnReaderUnapprovedCoverOriginException
 import mihon.readingapp.novels.lnreader.LnReaderUnapprovedSourceOriginException
 import mihon.readingapp.novels.lnreader.LnReaderThumbnailOriginApprovalSnapshot
 import mihon.readingapp.novels.lnreader.normalizePublicHttpsOrigin
+import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.pluralStringResource
+import tachiyomi.presentation.core.i18n.stringResource
 
 class NovelCatalogScreen(private val sourceId: String) : Screen() {
     @Composable override fun Content() = NovelCatalog(sourceId)
 }
 
-@Composable fun NovelSourceList() {
-    val nav=LocalNavigator.currentOrThrow
-    val registry=currentNovelSources()
+@Composable
+fun NovelSourceList(searchQuery: String = "") {
+    val nav = LocalNavigator.currentOrThrow
+    val registry = currentNovelSources()
     LaunchedEffect(registry) { registry.refreshAvailableSources() }
     val sources by registry.availableState.collectAsStateWithLifecycle()
-    LazyColumn(Modifier.fillMaxSize().background(Ink.Canvas),contentPadding=PaddingValues(24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        item {InkKicker("Online text sources");Text("Read actual chapters in Arkhive, with saved progress and optional offline batches.",color=Ink.Muted,fontSize=12.sp,modifier=Modifier.padding(top=8.dp))}
-        items(sources,key={it.id}) {source->Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.Panel).clickable {nav.push(NovelCatalogScreen(source.id))}.padding(18.dp)) {
-            Text(source.name,color=Ink.Text,style=MaterialTheme.typography.titleMedium)
-            Text(if(source.id=="wikisource.en") "English · Wikisource · built in" else if(source.id.startsWith("lnreader.")) "${(source as? LnReaderNovelSource)?.site.orEmpty()} · LNReader extension" else "Controlled original test source",color=Ink.Muted,fontSize=12.sp,modifier=Modifier.padding(top=8.dp))
-        }}
-        item {Text("Installed novel sources use a separate text contract. Manage novel repositories and extensions in Settings → Browse.",color=Ink.Muted,fontSize=11.sp)}
+    val term = searchQuery.trim()
+    val matches = remember(sources, term) {
+        sources.filter {
+            term.isEmpty() || it.name.contains(term, ignoreCase = true) ||
+                it.site.contains(term, ignoreCase = true) || it.id.contains(term, ignoreCase = true)
+        }
+    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(term) { listState.scrollToItem(0) }
+    LazyColumn(
+        Modifier.fillMaxSize().background(Ink.Canvas),
+        state = listState,
+        contentPadding = PaddingValues(24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (term.isEmpty()) item {
+            InkKicker("Online text sources")
+            Text("Read actual chapters in Arkhive, with saved progress and optional offline batches.", color = Ink.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+        if (matches.isEmpty() && term.isNotEmpty()) item { Text("No matching sources", color = Ink.Muted) }
+        items(matches, key = { it.id }) { source ->
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.Panel)
+                    .clickable { nav.push(NovelCatalogScreen(source.id)) }.padding(18.dp),
+            ) {
+                Text(source.name, color = Ink.Text, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (source.id == "wikisource.en") "English · Wikisource · built in"
+                    else if (source.id.startsWith("lnreader.")) "${(source as? LnReaderNovelSource)?.site.orEmpty()} · LNReader extension"
+                    else "Controlled original test source",
+                    color = Ink.Muted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+        if (term.isEmpty()) item {
+            Text("Installed novel sources use a separate text contract. Manage novel repositories and extensions in Settings → Browse.", color = Ink.Muted, fontSize = 11.sp)
+        }
     }
 }
 
@@ -334,7 +370,7 @@ class NovelDetailScreen(private val sourceId:String,private val path:String) : S
                             title = n.detail.name,
                             sourceKicker = "From your source",
                             author = n.detail.author,
-                            source = "${runCatching { sourceRegistry.get(sourceId).name }.getOrDefault("Saved novel source")} · ${chapters.size} chapters",
+                            source = runCatching { sourceRegistry.get(sourceId).name }.getOrDefault("Saved novel source"),
                             metadata = listOf(downloadStatus),
                             bottomPadding = 8.dp,
                         ) { coverModifier ->
@@ -344,6 +380,7 @@ class NovelDetailScreen(private val sourceId:String,private val path:String) : S
                                 onExtensionCoverError = { coverError = it },
                                 onUnapprovedCoverOrigin = { coverOriginApproval = it },
                             )
+
                         }
                         InkSeriesLibraryActions(
                             inLibrary = n.favorite,
@@ -427,8 +464,8 @@ class NovelDetailScreen(private val sourceId:String,private val path:String) : S
                     }
                     novel?.let { n ->
                         InkDetailSectionHeading(
-                            title = "Chapters",
-                            count = if (chapters.size == 1) "1 chapter" else "${chapters.size} chapters",
+                            title = stringResource(MR.strings.chapters),
+                            count = pluralStringResource(MR.plurals.manga_num_chapters, n.totalChapters, n.totalChapters),
                             surface = Ink.Panel,
                         )
                         InkDetailPrimaryReadButton(

@@ -1,0 +1,6 @@
+-- The old default was source order descending. Move that legacy combination to
+-- chapter number ascending while preserving filters, display mode and other flags.
+-- Explicit source-descending choices share the same stored bits as the old default.
+UPDATE manga
+SET user_chapter_flags = (user_chapter_flags & ~769) | 257
+WHERE (user_chapter_flags & 769) = 0;

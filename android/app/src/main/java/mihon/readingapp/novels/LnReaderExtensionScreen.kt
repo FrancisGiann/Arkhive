@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -60,6 +61,7 @@ class NovelExtensionsScreen(
 
 @Composable fun LnReaderExtensionManagement(
     showHeader: Boolean = false,
+    searchQuery: String? = null,
     suggestedCoverOrigin: String? = null,
     suggestedSourceId: String? = null,
     closeOnExit: Boolean = false,
@@ -136,31 +138,52 @@ class NovelExtensionsScreen(
         else "Unsupported JavaScript provider features: ${support.missingFeatures.joinToString()}"
     }
 
-    val installed = snapshot.installedPlugins.associateBy { it.repositoryUrl to it.metadata.id }
-    val repositoryEntries = snapshot.repositories.flatMap { repository ->
-        repository.metadata.map { metadata -> Triple(repository.url, metadata, true) }
+    val installed = remember(snapshot) {
+        snapshot.installedPlugins.associateBy { it.repositoryUrl to it.metadata.id }
     }
-    val listedIdentities = repositoryEntries.mapTo(mutableSetOf()) { (repository, metadata, _) ->
-        repository to metadata.id
+    val catalogEntries = remember(snapshot) {
+        val repositoryEntries = snapshot.repositories.flatMap { repository ->
+            repository.metadata.map { metadata -> Triple(repository.url, metadata, true) }
+        }
+        val listedIdentities = repositoryEntries.mapTo(mutableSetOf()) { (repository, metadata, _) ->
+            repository to metadata.id
+        }
+        // Keep installed bundles manageable when their repositories stop listing them.
+        val orphanedInstalled = snapshot.installedPlugins
+            .filterNot { (it.repositoryUrl to it.metadata.id) in listedIdentities }
+            .map { Triple(it.repositoryUrl, it.metadata, false) }
+        repositoryEntries + orphanedInstalled
     }
-    // Keep locally installed bundles manageable after upstream removes, renames, or stops
-    // listing them. Orphaned rows retain disable/uninstall actions but cannot stage updates.
-    val orphanedInstalled = snapshot.installedPlugins
-        .filterNot { (it.repositoryUrl to it.metadata.id) in listedIdentities }
-        .map { Triple(it.repositoryUrl, it.metadata, false) }
-    val catalogEntries = repositoryEntries + orphanedInstalled
-    val focusedSourceEntry = suggestedSourceId?.let { sourceId ->
-        catalogEntries.firstOrNull { (repository, metadata, _) -> installed[repository to metadata.id]?.sourceId == sourceId }
+    val focusedSourceEntry = remember(catalogEntries, installed, suggestedSourceId) {
+        suggestedSourceId?.let { sourceId ->
+            catalogEntries.firstOrNull { (repository, metadata, _) -> installed[repository to metadata.id]?.sourceId == sourceId }
+        }
     }
-    val entries = catalogEntries
-        .filter { (_, metadata, _) -> search.isBlank() || metadata.name.contains(search, true) || metadata.site.contains(search, true) || metadata.language.contains(search, true) }
-        .take(1000)
+    val term = (searchQuery ?: search).trim()
+    val entries = remember(catalogEntries, term) {
+        catalogEntries
+            .filter { (_, metadata, _) ->
+                term.isEmpty() || metadata.name.contains(term, ignoreCase = true) ||
+                    metadata.site.contains(term, ignoreCase = true) ||
+                    metadata.language.contains(term, ignoreCase = true) ||
+                    metadata.id.contains(term, ignoreCase = true)
+            }
+            .take(1000)
+    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(term) { listState.scrollToItem(0) }
 
     Column(Modifier.fillMaxSize().background(Ink.Canvas)) {
         if (showHeader) ArkhiveSettingsHeader("Novel extensions", {
             if (closeOnExit) context.findActivity()?.finish() else nav.pop()
         })
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (searchQuery == null && suggestedSourceId == null) {
+            OutlinedTextField(
+                search, { search = it.take(120) }, label = { Text("Find an extension") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+            )
+        }
+        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Text("Novel repositories use the LNReader JSON plugin manifest format; Mihon manga extension repositories are incompatible. Listings show metadata only. A selected bundle runs only after you review and trust it.", color = Ink.Muted, fontSize = 12.sp)
                 Text(runtimeMessage, Modifier.padding(top = 8.dp), color = Ink.Link, fontSize = 12.sp)
@@ -223,14 +246,14 @@ class NovelExtensionsScreen(
                     }
                 }
             } else {
-                item {
+                if (term.isEmpty()) item {
                     OutlinedTextField(repositoryUrl, { repositoryUrl = it.take(4096) }, label = { Text("LNReader JSON plugin repository manifest") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { scope.launch { runCatching { manager.addRepository(repositoryUrl.trim()); manager.refreshRepository(repositoryUrl.trim()) }.onFailure { error = it.message } } }) { Text("Add and refresh") }
                         TextButton(onClick = { repositoryUrl = OFFICIAL_PLUGIN_REPOSITORY }) { Text("Official repository") }
                     }
                 }
-                items(snapshot.repositories, key = { it.url }) { repo ->
+                if (term.isEmpty()) items(snapshot.repositories, key = { it.url }) { repo ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.Panel).padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text(repo.url, color = Ink.Text, fontSize = 12.sp)
@@ -241,9 +264,9 @@ class NovelExtensionsScreen(
                     }
                 }
                 item {
-                    OutlinedTextField(search, { search = it.take(120) }, label = { Text("Find an extension") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Text("${entries.size} matching entries · metadata only until a selected bundle is reviewed", color = Ink.Muted, fontSize = 11.sp)
                 }
+                if (entries.isEmpty() && term.isNotEmpty()) item { Text("No matching extensions", color = Ink.Muted) }
                 items(entries, key = { (repo, metadata, _) -> "$repo#${metadata.id}" }) { (repo, metadata, canReview) ->
                     val plugin = installed[repo to metadata.id]
                     ExtensionMetadataCard(
