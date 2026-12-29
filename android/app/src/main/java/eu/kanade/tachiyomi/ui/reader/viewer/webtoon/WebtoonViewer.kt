@@ -107,10 +107,11 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
                 }
 
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    if (activity.isScrollingThroughPages) activity.extendChromeNavigation()
                     signalAutoReadLayoutChange()
                     onScrolled()
 
-                    if ((dy > threshold || dy < -threshold) && activity.viewModel.state.value.menuVisible) {
+                    if ((dy > threshold || dy < -threshold) && activity.viewModel.state.value.menuVisible && !activity.isScrollingThroughPages) {
                         activity.hideMenu()
                     }
 

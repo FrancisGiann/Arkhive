@@ -18,6 +18,7 @@ import tachiyomi.domain.source.service.SourceManager
 class GlobalSearchViewModel(
     @Assisted initialQuery: String,
     @Assisted initialExtensionFilter: String?,
+    @Assisted allSources: Boolean,
     sourcePreferences: SourcePreferences,
     sourceManager: SourceManager,
     extensionManager: ExtensionManager,
@@ -25,7 +26,10 @@ class GlobalSearchViewModel(
     getManga: GetManga,
     preferences: SourcePreferences,
 ) : SearchViewModel(
-    initialState = State(searchQuery = initialQuery),
+    initialState = State(
+        searchQuery = initialQuery,
+        sourceFilter = if (allSources) SourceFilter.All else SourceFilter.PinnedOnly,
+    ),
     sourcePreferences = sourcePreferences,
     sourceManager = sourceManager,
     extensionManager = extensionManager,
@@ -38,7 +42,7 @@ class GlobalSearchViewModel(
     @ManualViewModelAssistedFactoryKey
     @ContributesIntoMap(AppScope::class)
     interface Factory : ManualViewModelAssistedFactory {
-        fun create(initialQuery: String, initialExtensionFilter: String?): GlobalSearchViewModel
+        fun create(initialQuery: String, initialExtensionFilter: String?, allSources: Boolean): GlobalSearchViewModel
     }
 
     init {

@@ -107,6 +107,8 @@ class NovelReaderActivity : BaseActivity() {
     private var viewportChangeSerial = 0L
     private var userGestureSerial = 0L
     private var pendingViewportProgress: Double? = null
+    private var sliderOrigin: Double? = null
+    private var sliderTargetPixel: Int? = null
     private var viewportReflowPending = false
     // Keep the position captured before the first chrome resize until the reader moves. A
     // quiet→menu round trip must use the same content anchor instead of deriving a new anchor
@@ -504,6 +506,7 @@ class NovelReaderActivity : BaseActivity() {
         }
     }
     private fun render(preserveChromeAnchor:Boolean=false) {
+        finishSlider(cancel = true)
         if (pageDragActive) cancelPageDrag(resumeMeter = false)
         ready = false
         pendingViewportProgress=null
@@ -808,9 +811,38 @@ class NovelReaderActivity : BaseActivity() {
             web.scrollTo(0,restoredY)
         }
     }
+    private fun previewSlider(progress: Float) {
+        val range = if (pagedLayout) web.endX() else web.end()
+        if (!ready || viewportReflowPending || pageDragActive || typographyPreviewProgress != null || range <= 0) return
+        if (sliderOrigin == null) {
+            sliderOrigin = progression()
+            auto.pause()
+            userGestureSerial++
+            clearChromeViewportAnchor()
+            progressHandler.removeCallbacks(persistAfterScroll)
+        }
+        val pixel = (range * progress.coerceIn(0f, 1f)).roundToInt()
+        if (pixel == sliderTargetPixel) return
+        sliderTargetPixel = pixel
+        restoreViewportProgress(progress.toDouble())
+        updateChapterPercent()
+    }
+
+    private fun finishSlider(cancel: Boolean) {
+        val origin = sliderOrigin ?: return
+        if (cancel && ready && !viewportReflowPending) restoreViewportProgress(origin)
+        sliderOrigin = null
+        sliderTargetPixel = null
+        if (ready) {
+            updateChapterPercent()
+            progressHandler.removeCallbacks(persistAfterScroll)
+            progressHandler.postDelayed(persistAfterScroll, 1500)
+        }
+    }
+
     private fun persist() {
         val n = novel ?: return; val c = current ?: return
-        if(!ready || pageDragActive || graph.basePreferences.incognitoMode.get()) return
+        if(!ready || pageDragActive || sliderOrigin != null || graph.basePreferences.incognitoMode.get()) return
         // A real gesture can supersede a pending resize anchor. Wait for the settled WebView
         // geometry callback to measure that newer position rather than saving the old value.
         if(viewportReflowPending && pendingViewportProgress == null) return
@@ -829,6 +861,7 @@ class NovelReaderActivity : BaseActivity() {
     }
     override fun onResume() { super.onResume();graph.readerForegroundSignal.enter(this);repository.readerForeground(true);if(ready && hasWindowFocus()) { meter.resume(); scheduleNextChapterPreload() } }
     override fun onPause() {
+        finishSlider(cancel = true)
         cancelPageDragBeforeLeaving()
         graph.readerForegroundSignal.leave(this)
         graph.smartOfflineDispatcher.onReaderIdle()
@@ -960,26 +993,17 @@ class NovelReaderActivity : BaseActivity() {
                             ReaderSeekSlider(
                                 progress = seekPreview ?: (chapterPercent / 100f),
                                 onPreview = {
-                                    auto.pause()
                                     seekPreview = it
+                                    previewSlider(it)
                                 },
                                 onCommit = {
-                                    val target = seekPreview
                                     seekPreview = null
-                                    if (target != null && ready && !viewportReflowPending && !pageDragActive &&
-                                        typographyPreviewProgress == null &&
-                                        (if (pagedLayout) web.endX() else web.end()) > 0
-                                    ) {
-                                        auto.pause()
-                                        userGestureSerial++
-                                        clearChromeViewportAnchor()
-                                        progressHandler.removeCallbacks(persistAfterScroll)
-                                        restoreViewportProgress(target.toDouble())
-                                        updateChapterPercent()
-                                        progressHandler.postDelayed(persistAfterScroll, 1500)
-                                    }
+                                    finishSlider(cancel = false)
                                 },
-                                onCancel = { seekPreview = null },
+                                onCancel = {
+                                    seekPreview = null
+                                    finishSlider(cancel = true)
+                                },
                                 enabled = ready && !viewportReflowPending && !pageDragActive &&
                                     typographyPreviewProgress == null && (if (pagedLayout) web.endX() else web.end()) > 0,
                                 description = "Seek chapter progress",

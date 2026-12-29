@@ -327,6 +327,14 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
     /**
      * Tells this viewer to move to the given [page].
      */
+    override fun seekToPage(page: ReaderPage) {
+        val position = adapter.items.indexOf(page)
+        if (position < 0) return
+        val unchanged = pager.currentItem == position
+        pager.setCurrentItem(position, false)
+        if (unchanged) onPageChange(position)
+    }
+
     override fun moveToPage(page: ReaderPage) {
         val position = adapter.items.indexOf(page)
         if (position != -1) {

@@ -521,7 +521,7 @@ class NovelRepository internal constructor(private val context: Context, val sou
         WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME,ExistingWorkPolicy.APPEND_OR_REPLACE,
             OneTimeWorkRequestBuilder<NovelDownloadWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(if(wifiOnly()) NetworkType.UNMETERED else NetworkType.CONNECTED).build()).build())
     }
-    private fun publishLocked() { stateMutable.value = NovelLibraryState(novelsLocked(), downloadsLocked(), pausedLocked()) }
+    private fun publishLocked() { stateMutable.value = NovelLibraryState(novelsLocked(), downloadsLocked(), pausedLocked(), loaded = true) }
     private fun novelsLocked(): List<SavedNovel> = db.rawQuery("$NOVEL_QUERY WHERE n.favorite=1 GROUP BY n.id ORDER BY n.last_read DESC", null).use { c -> buildList { while(c.moveToNext()) add(novelFrom(c)) } }
     private fun novelLocked(id: String): SavedNovel? = db.rawQuery("$NOVEL_QUERY WHERE n.id=? GROUP BY n.id", arrayOf(id)).use { if (it.moveToFirst()) novelFrom(it) else null }
     private fun novelFrom(c: Cursor): SavedNovel = SavedNovel(c.text("id"), c.text("source"),

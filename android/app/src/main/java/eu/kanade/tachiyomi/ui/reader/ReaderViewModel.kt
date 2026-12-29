@@ -546,10 +546,15 @@ class ReaderViewModel(
         }
     }
 
+    /** Update the visible counter while scrubbing without saving or completing a chapter. */
+    fun previewPage(page: ReaderPage) {
+        if (page.chapter == getCurrentChapter()) {
+            mutableState.update { it.copy(currentPage = page.index + 1) }
+        }
+    }
+
     /**
-     * Called every time a page changes on the reader. Used to mark the flag of chapters being
-     * read, update tracking services, enqueue downloaded chapter deletion, and updating the active chapter if this
-     * [page]'s chapter is different from the currently active.
+     * Called when a page is selected to save progress, update tracking and switch chapters.
      */
     fun onPageSelected(page: ReaderPage) {
         // InsertPage doesn't change page progress

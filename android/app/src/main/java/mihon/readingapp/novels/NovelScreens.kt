@@ -299,7 +299,7 @@ class NovelDetailScreen(private val sourceId:String,private val path:String) : S
             return@LaunchedEffect
         }
         if (chapters.isEmpty()) return@LaunchedEffect
-        val firstChapterItem = 3 + if (coverError != null) 1 else 0
+        val firstChapterItem = 2 + if (coverError != null) 1 else 0
         chapterListState.scrollToItem(firstChapterItem)
         lastHandledChapterNavigationNonce = chapterNavigationNonce
     }
@@ -495,24 +495,6 @@ class NovelDetailScreen(private val sourceId:String,private val path:String) : S
                     }
                 }
             }
-            stickyHeader(key = "chapter-page-controls") {
-                Box(Modifier.fillMaxWidth().background(Ink.Panel).padding(horizontal = 22.dp)) {
-                    ChapterPageControls(
-                        window = chapterWindow,
-                        totalItems = filteredChapters.size,
-                        query = chapterSearch,
-                        onQueryChange = { chapterSearch = it.take(120); chapterPage = 0; chapterNavigationNonce++ },
-                        onPageChange = { chapterPage = it; chapterNavigationNonce++ },
-                        onCurrentPage = currentChapterIndex?.let { index ->
-                            { goToChapter(index) }
-                        },
-                        onNextUnreadPage = nextUnreadChapterIndex?.let { index ->
-                            { goToChapter(index) }
-                        },
-                        onFindRequested = { chapterFindDialogOpen = true },
-                    )
-                }
-            }
             novel?.let { n ->
                 items(visibleChapters, key = { it.id }) { c ->
                     Box(Modifier.fillMaxWidth().background(Ink.Panel).padding(horizontal = 22.dp, vertical = 5.dp)) {
@@ -541,6 +523,24 @@ class NovelDetailScreen(private val sourceId:String,private val path:String) : S
                         }
                     }
                 }
+            item(key = "chapter-page-controls") {
+                Box(Modifier.fillMaxWidth().background(Ink.Panel).padding(horizontal = 22.dp)) {
+                    ChapterPageControls(
+                        window = chapterWindow,
+                        totalItems = filteredChapters.size,
+                        query = chapterSearch,
+                        onQueryChange = { chapterSearch = it.take(120); chapterPage = 0; chapterNavigationNonce++ },
+                        onPageChange = { chapterPage = it; chapterNavigationNonce++ },
+                        onCurrentPage = currentChapterIndex?.let { index ->
+                            { goToChapter(index) }
+                        },
+                        onNextUnreadPage = nextUnreadChapterIndex?.let { index ->
+                            { goToChapter(index) }
+                        },
+                        onFindRequested = { chapterFindDialogOpen = true },
+                    )
+                }
+            }
                 item(key = "detail-panel-end") {
                     Spacer(Modifier.fillMaxWidth().height(18.dp).background(Ink.Panel))
                 }

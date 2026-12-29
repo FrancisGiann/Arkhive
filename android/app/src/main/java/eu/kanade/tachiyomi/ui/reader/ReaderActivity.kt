@@ -190,8 +190,20 @@ class ReaderActivity : BaseActivity() {
 
     private var loadingIndicator: ReaderProgressIndicator? = null
 
-    var isScrollingThroughPages = false
-        private set
+    private var chromeNavigationUntil = 0L
+    private var scrubOrigin: ReaderPage? = null
+    private var pendingChromeSeek: ReaderPage? = null
+    val isScrollingThroughPages: Boolean
+        get() = scrubOrigin != null || android.os.SystemClock.elapsedRealtime() < chromeNavigationUntil
+
+    private fun markChromeNavigation() {
+        pendingChromeSeek = null
+        chromeNavigationUntil = android.os.SystemClock.elapsedRealtime() + 800
+    }
+
+    fun extendChromeNavigation() {
+        if (isScrollingThroughPages) chromeNavigationUntil = android.os.SystemClock.elapsedRealtime() + 800
+    }
 
     /**
      * Called when the activity is created. Initializes the presenter and configuration.
@@ -433,6 +445,7 @@ class ReaderActivity : BaseActivity() {
     }
 
     override fun onPause() {
+        cancelChromeSeek()
         graph.readerForegroundSignal.leave(this)
         graph.smartOfflineDispatcher.onReaderIdle()
         readingMeter.pause()
@@ -530,7 +543,11 @@ class ReaderActivity : BaseActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) readerAutomation.onTouchStarted()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            chromeNavigationUntil = 0L
+            pendingChromeSeek = null
+            readerAutomation.onTouchStarted()
+        }
         return try {
             super.dispatchTouchEvent(event)
         } finally {
@@ -603,13 +620,11 @@ class ReaderActivity : BaseActivity() {
                 page=state.currentPage,total=state.totalPages,bookmarked=state.bookmarked,
                 nextChapter=state.viewerChapters?.nextChapter!=null,previousChapter=state.viewerChapters?.prevChapter!=null,
                 onBack=onBackPressedDispatcher::onBackPressed,
-                onForward={ readerAutomation.pause();val chapter=state.currentChapter?.chapter?.id
-                    if(chapter!=null) state.viewer?.autoAdvanceWithinChapter(chapter,null) },
-                onBackward={readerAutomation.pause();moveToPageIndex((state.currentPage-2).coerceAtLeast(0))},
-                onSeekPage = { index ->
-                    readerAutomation.pause()
-                    moveToPageIndex(index)
-                },
+                onForward = { stepChromePage(1) },
+                onBackward = { stepChromePage(-1) },
+                onSeekPreview = { index -> previewChromePage(index) },
+                onSeekCommit = { index -> finishChromeSeek(index) },
+                onSeekCancel = { cancelChromeSeek() },
                 chapters = chapters,
                 currentChapterId = state.currentChapter?.chapter?.id,
                 chapterCount = state.chapterCount,
@@ -686,13 +701,8 @@ class ReaderActivity : BaseActivity() {
             enabledPrevious = state.viewerChapters?.prevChapter != null,
             currentPage = state.currentPage,
             totalPages = state.totalPages,
-            onPageIndexChange = {
-                isScrollingThroughPages = true
-                moveToPageIndex(it)
-            },
-            onPageIndexChangeFinished = {
-                isScrollingThroughPages = false
-            },
+            onPageIndexChange = { markChromeNavigation(); moveToPageIndex(it) },
+            onPageIndexChangeFinished = { markChromeNavigation() },
 
             readingMode = ReadingMode.fromPreference(
                 viewModel.getMangaReadingMode(resolveDefault = false),
@@ -849,6 +859,56 @@ class ReaderActivity : BaseActivity() {
         }
     }
 
+    private fun chromePage(index: Int): ReaderPage? =
+        viewModel.state.value.currentChapter?.pages?.getOrNull(index)
+
+    private fun stepChromePage(direction: Int) {
+        readerAutomation.pause()
+        val state = viewModel.state.value
+        val chapterId = state.currentChapter?.chapter?.id ?: return
+        markChromeNavigation()
+        if (direction > 0) {
+            // Keep screen steps inside the current chapter and the decoded image frontier.
+            state.viewer?.autoAdvanceWithinChapter(chapterId, null)
+        } else {
+            val target = state.currentPage - 2
+            if (chromePage(target) != null) moveToPageIndex(target)
+        }
+    }
+
+    private fun previewChromePage(index: Int) {
+        val state = viewModel.state.value
+        val target = chromePage(index) ?: return
+        val viewer = state.viewer ?: return
+        if (scrubOrigin == null) {
+            scrubOrigin = chromePage(state.currentPage - 1) ?: return
+            chapterCompletionJob?.cancel()
+            activeCompletionPage = null
+            readerAutomation.pause()
+        }
+        pendingChromeSeek = null
+        markChromeNavigation()
+        viewModel.previewPage(target)
+        viewer.seekToPage(target)
+    }
+
+    private fun finishChromeSeek(index: Int) {
+        val origin = scrubOrigin ?: return
+        val state = viewModel.state.value
+        val target = chromePage(index)?.takeIf { it.chapter == origin.chapter }
+        scrubOrigin = null
+        if (target == null || state.viewer == null) return
+        markChromeNavigation()
+        pendingChromeSeek = target
+        state.viewer.seekToPage(target)
+        commitPageSelected(target)
+    }
+
+    private fun cancelChromeSeek() {
+        val origin = scrubOrigin ?: return
+        finishChromeSeek(origin.index)
+    }
+
     /**
      * Moves the viewer to the given page [index]. It does nothing if the viewer is null or the
      * page is not found.
@@ -887,6 +947,22 @@ class ReaderActivity : BaseActivity() {
      * bottom menu and delegates the change to the presenter.
      */
     fun onPageSelected(page: ReaderPage) {
+        if (scrubOrigin != null) {
+            viewModel.previewPage(page)
+            return
+        }
+        pendingChromeSeek?.let { target ->
+            if (page === target) {
+                pendingChromeSeek = null
+                return
+            }
+            if (isScrollingThroughPages) return
+            pendingChromeSeek = null
+        }
+        commitPageSelected(page)
+    }
+
+    private fun commitPageSelected(page: ReaderPage) {
         activeCompletionChapterId = page.chapter.chapter.id
         activeCompletionPageNumber = page.number
         activeCompletionPage = page

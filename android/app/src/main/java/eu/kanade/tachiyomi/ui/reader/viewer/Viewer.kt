@@ -33,6 +33,9 @@ interface Viewer {
      */
     fun moveToPage(page: ReaderPage)
 
+    /** Jump immediately during an explicit seek, without queuing page animations. */
+    fun seekToPage(page: ReaderPage) = moveToPage(page)
+
     /**
      * Called from the containing activity when a key [event] is received. It should return true
      * if the event was handled, false otherwise.

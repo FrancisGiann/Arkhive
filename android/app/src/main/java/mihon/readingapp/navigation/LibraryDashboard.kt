@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,6 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -99,6 +106,9 @@ private data class ShelfStory(val key: String, val title: String, val author: St
     val externalQuery by LibrarySearchEvents.query.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var pendingSearch by remember { mutableStateOf<String?>(null) }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     var filter by rememberSaveable(libraryTools.dashboardFilter) { mutableStateOf(libraryTools.dashboardFilter) }
     var tools by remember { mutableStateOf(false) }
     var filtersOpen by remember { mutableStateOf(false) }
@@ -115,6 +125,11 @@ private data class ShelfStory(val key: String, val title: String, val author: St
     var hiddenVisit by rememberSaveable { mutableStateOf(false) }
     var collection by rememberSaveable(libraryTools.dashboardCollection) { mutableStateOf(libraryTools.dashboardCollection) }
     val snackbar = remember { SnackbarHostState() }
+    BackHandler(enabled = searchOpen && selected.isEmpty()) {
+        searchOpen = false
+        query = ""
+        pendingSearch = null
+    }
     BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
     fun selectDashboard(filterValue: String = filter, collectionValue: String = collection) {
         filter = filterValue
@@ -180,8 +195,29 @@ private data class ShelfStory(val key: String, val title: String, val author: St
         (collection.isEmpty() || libraryTools.assignments[story.key]?.let { collection == it.status?.label || collection in it.shelves } == true) &&
         (when(filter) { "Novels" -> story.novel != null || (story.book != null && story.book.format != LocalBookFormat.PDF); "Manga" -> story.mangaId != null;
             "PDFs" -> story.book?.format == LocalBookFormat.PDF; "In progress" -> story.lastRead > 0; else -> true }) &&
-            (query.isBlank() || story.title.contains(query,true) || story.author.contains(query,true))
+            (query.isBlank() || story.title.contains(query.trim(),true) || story.author.contains(query.trim(),true))
     }.sortedBy { it.title.lowercase() }
+    val libraryReady = mangaState != null && bookState != null && novelState.loaded
+    fun submitLibrarySearch() {
+        focusManager.clearFocus()
+        pendingSearch = query.trim().take(120).takeIf { it.isNotBlank() }
+    }
+    LaunchedEffect(pendingSearch, libraryReady) {
+        val term = pendingSearch ?: return@LaunchedEffect
+        val matchesHidden = stories.any { story ->
+            story.key in hiddenSeries && (story.title.contains(term, true) || story.author.contains(term, true))
+        }
+        val decision = librarySearchDecision(
+            term, query, libraryReady, hiddenVisit, visible.isNotEmpty(), matchesHidden,
+        )
+        if (decision == LibrarySearchDecision.WAIT) return@LaunchedEffect
+        pendingSearch = null
+        if (decision == LibrarySearchDecision.SOURCES) {
+            navigator.push(eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen(
+                term, includeNovelSources = true,
+            ))
+        }
+    }
     val resume = visible.filter { it.lastRead > 0 }.maxByOrNull { it.lastRead }
     fun detail(story: ShelfStory) {
         if(story.novel!=null) {navigator.push(mihon.readingapp.novels.NovelDetailScreen(story.novel.sourceId,story.novel.detail.path));return}
@@ -307,10 +343,31 @@ private data class ShelfStory(val key: String, val title: String, val author: St
                 InkKicker(if(hiddenVisit) "Revealed for this visit" else "Pick up your story")
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     InkHeading(if(hiddenVisit) "Hidden library" else "Your library", Modifier.weight(1f))
-                    InkIcon(MaterialSymbols.Rounded.Search, "Search library") { searchOpen = !searchOpen }
+                    InkIcon(MaterialSymbols.Rounded.Search, "Search library") {
+                        searchOpen = !searchOpen
+                        if (!searchOpen) { query = ""; pendingSearch = null }
+                    }
                     Spacer(Modifier.width(8.dp)); InkIcon(MaterialSymbols.Rounded.Settings,"Settings") { tabs.current = MoreTab }
                 }
-                if (searchOpen) OutlinedTextField(query,{query=it},placeholder={Text("Title or author")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                if (searchOpen) {
+                    val searchFocus = remember { FocusRequester() }
+                    OutlinedTextField(
+                        query, { query = it.take(120); pendingSearch = null },
+                        placeholder = { Text("Title or author") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { submitLibrarySearch() }),
+                        trailingIcon = {
+                            IconButton(onClick = ::submitLibrarySearch, enabled = query.isNotBlank()) {
+                                Icon(MaterialSymbols.Rounded.Search, "Search")
+                            }
+                        },
+                    )
+                    LaunchedEffect(searchFocus) {
+                        searchFocus.requestFocus()
+                        keyboard?.show()
+                    }
+                }
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         listOf("All" to "All", "Novels" to "Novels", "Comics" to "Manga").forEach { (label, value) ->

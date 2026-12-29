@@ -65,13 +65,35 @@ import tachiyomi.presentation.core.i18n.stringResource
     Column(Modifier.fillMaxSize().background(Ink.Canvas).statusBarsPadding()) {
         Column(Modifier.padding(horizontal=24.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             InkKicker("Find your next story")
-            Row(verticalAlignment=Alignment.CenterVertically) {
+            if (search != null) {
+                val focusRequester = remember { FocusRequester() }
+                val focusManager = LocalFocusManager.current
+                val keyboard = LocalSoftwareKeyboardController.current
+                OutlinedTextField(
+                    value = search.orEmpty(),
+                    onValueChange = { search = it.take(120) },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                    placeholder = { Text(stringResource(MR.strings.action_search_hint)) },
+                    leadingIcon = { Icon(MaterialSymbols.Rounded.Search, null) },
+                    trailingIcon = {
+                        IconButton(onClick = { if (search.isNullOrEmpty()) search = null else search = "" }) {
+                            Icon(MaterialSymbols.Rounded.Close, stringResource(
+                                if (search.isNullOrEmpty()) MR.strings.action_close else MR.strings.action_reset,
+                            ))
+                        }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus(); keyboard?.hide() }),
+                )
+                LaunchedEffect(focusRequester) {
+                    focusRequester.requestFocus()
+                    keyboard?.show()
+                }
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
                 InkHeading(if(mode==0) "Discover" else if(mode==1) "Your sources" else if(mode==2) "Extensions" else "Migrate",Modifier.weight(1f))
                 if (mode == 1 || mode == 2) {
-                    InkIcon(
-                        if (search == null) MaterialSymbols.Rounded.Search else MaterialSymbols.Rounded.Close,
-                        stringResource(if (search == null) MR.strings.action_search else MR.strings.action_close),
-                    ) { search = if (search == null) "" else null }
+                    InkIcon(MaterialSymbols.Rounded.Search, stringResource(MR.strings.action_search)) { search = "" }
                 }
                 if(native!=null) AppBarActions(native.actions)
                 InkIcon(MaterialSymbols.Rounded.Settings,"Settings") { tabNavigator.current=MoreTab }
@@ -89,26 +111,6 @@ import tachiyomi.presentation.core.i18n.stringResource
                 if (mode == 1) novelSources = true
                 else novelExtensions = true
             }
-        }
-        if (search != null) {
-            val focusRequester = remember { FocusRequester() }
-            val focusManager = LocalFocusManager.current
-            val keyboard = LocalSoftwareKeyboardController.current
-            OutlinedTextField(
-                value = search.orEmpty(),
-                onValueChange = { search = it.take(120) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).focusRequester(focusRequester),
-                placeholder = { Text(stringResource(MR.strings.action_search_hint)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus(); keyboard?.hide() }),
-                trailingIcon = {
-                    if (!search.isNullOrEmpty()) IconButton(onClick = { search = "" }) {
-                        Icon(MaterialSymbols.Rounded.Close, stringResource(MR.strings.action_reset))
-                    }
-                },
-            )
-            LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
         }
         Box(Modifier.weight(1f)) {
             if(mode==0) DiscoveryContent(active=true)

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.browse.source.globalsearch
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,10 +16,12 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
+import mihon.readingapp.discovery.novelSourceSearchItems
 
 class GlobalSearchScreen(
     val searchQuery: String = "",
     private val extensionFilter: String? = null,
+    private val includeNovelSources: Boolean = false,
 ) : Screen() {
 
     @Composable
@@ -27,9 +30,13 @@ class GlobalSearchScreen(
 
         val viewModel =
             assistedMetroViewModel<GlobalSearchViewModel, GlobalSearchViewModel.Factory> {
-                create(initialQuery = searchQuery, initialExtensionFilter = extensionFilter)
+                create(initialQuery = searchQuery, initialExtensionFilter = extensionFilter, allSources = includeNovelSources)
             }
         val state by viewModel.state.collectAsState()
+        var submitted by rememberSaveable { mutableStateOf(searchQuery) }
+        val novelResults = if (includeNovelSources) {
+            mihon.readingapp.discovery.rememberNovelSourceSearch(submitted)
+        } else emptyList()
         var showSingleLoadingScreen by remember {
             mutableStateOf(searchQuery.isNotEmpty() && !extensionFilter.isNullOrEmpty() && state.total == 1)
         }
@@ -57,7 +64,11 @@ class GlobalSearchScreen(
                 state = state,
                 navigateUp = navigator::pop,
                 onChangeSearchQuery = viewModel::updateSearchQuery,
-                onSearch = { viewModel.search() },
+                onSearch = {
+                    submitted = it.trim().take(120)
+                    viewModel.updateSearchQuery(submitted)
+                    viewModel.search()
+                },
                 getManga = { viewModel.getManga(it) },
                 onChangeSearchFilter = viewModel::setSourceFilter,
                 onToggleResults = viewModel::toggleFilterResults,
@@ -66,6 +77,18 @@ class GlobalSearchScreen(
                 },
                 onClickItem = { navigator.push(MangaScreen(it.id, true)) },
                 onLongClickItem = { navigator.push(MangaScreen(it.id, true)) },
+                leadingContent = {
+                    if (includeNovelSources && submitted.isNotBlank()) {
+                        item(key = "arkhive-catalog-link") {
+                            androidx.compose.material3.TextButton(onClick = {
+                                navigator.push(mihon.readingapp.discovery.OpenLibrarySearchScreen(submitted))
+                            }) { androidx.compose.material3.Text("Open Library catalog") }
+                        }
+                        novelSourceSearchItems(novelResults) { source, title ->
+                            navigator.push(mihon.readingapp.novels.NovelDetailScreen(source.id, title.path))
+                        }
+                    }
+                },
             )
         }
     }

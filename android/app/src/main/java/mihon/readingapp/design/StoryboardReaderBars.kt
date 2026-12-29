@@ -35,7 +35,8 @@ fun StoryboardReaderBars(
     title:String,chapter:String,strip:Boolean,rtl:Boolean,page:Int,total:Int,
     bookmarked:Boolean,nextChapter:Boolean,previousChapter:Boolean,
     chapters:List<Chapter>,currentChapterId:Long?,chapterCount:Int?,
-    onSeekPage:(Int)->Unit,onSelectChapter:(Long)->Unit,onPauseAutomation:()->Unit,
+    onSeekPreview:(Int)->Unit,onSeekCommit:(Int)->Unit,onSeekCancel:()->Unit,
+    onSelectChapter:(Long)->Unit,onPauseAutomation:()->Unit,
     onBack:()->Unit,onForward:()->Unit,onBackward:()->Unit,onMode:()->Unit,
     onTools:()->Unit,onBookmark:()->Unit,onAuto:()->Unit,onNextChapter:()->Unit,onPreviousChapter:()->Unit,
     onTopSize:(Int)->Unit,onBottomSize:(Int)->Unit,
@@ -48,6 +49,10 @@ fun StoryboardReaderBars(
     var preview by remember(total, currentChapterId) { mutableFloatStateOf(pageProgress()) }
     LaunchedEffect(page, total, currentChapterId) {
         if (!seeking) preview = pageProgress()
+    }
+    val cancelSeek by rememberUpdatedState(onSeekCancel)
+    DisposableEffect(currentChapterId, total) {
+        onDispose { if (seeking) cancelSeek() }
     }
     val paper=Ink.Canvas;val ink=Ink.Text
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -86,16 +91,19 @@ fun StoryboardReaderBars(
                         progress = preview,
                         onPreview = {
                             if (!seeking) onPauseAutomation()
+                            val previousIndex = if (total > 1) (preview * (total - 1)).roundToInt() else 0
                             seeking = true
                             preview = it
+                            val index = if (total > 1) (it * (total - 1)).roundToInt().coerceIn(0, total - 1) else 0
+                            if (index != previousIndex) onSeekPreview(index)
                         },
                         onCommit = {
-                            val index = if (total > 1) (preview * (total - 1)).roundToInt().coerceIn(0, total - 1) else 0
-                            if (total > 1 && index != page - 1) onSeekPage(index)
-                            else preview = pageProgress()
+                            if (seeking && total > 1) onSeekCommit((preview * (total - 1)).roundToInt().coerceIn(0, total - 1))
                             seeking = false
+                            preview = pageProgress()
                         },
                         onCancel = {
+                            if (seeking) onSeekCancel()
                             seeking = false
                             preview = pageProgress()
                         },

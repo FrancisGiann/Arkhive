@@ -2,6 +2,7 @@ package eu.kanade.presentation.browse
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ fun GlobalSearchScreen(
     onClickSource: (Source) -> Unit,
     onClickItem: (Manga) -> Unit,
     onLongClickItem: (Manga) -> Unit,
+    leadingContent: LazyListScope.() -> Unit = {},
 ) {
     Scaffold(
         topBar = { scrollBehavior ->
@@ -56,6 +58,7 @@ fun GlobalSearchScreen(
             onClickSource = onClickSource,
             onClickItem = onClickItem,
             onLongClickItem = onLongClickItem,
+            leadingContent = leadingContent,
         )
     }
 }
@@ -69,10 +72,12 @@ internal fun GlobalSearchContent(
     onClickItem: (Manga) -> Unit,
     onLongClickItem: (Manga) -> Unit,
     fromSourceId: Long? = null,
+    leadingContent: LazyListScope.() -> Unit = {},
 ) {
     LazyColumn(
         contentPadding = contentPadding,
     ) {
+        leadingContent()
         items.forEach { (source, result) ->
             item(key = source.id) {
                 GlobalSearchResultItem(

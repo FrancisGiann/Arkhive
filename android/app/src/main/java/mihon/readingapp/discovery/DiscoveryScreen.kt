@@ -190,9 +190,13 @@ data class MangaRelatedDiscoveryScreen(
     } else emptyList()
     val submitSearch: () -> Unit = {
         val next = text.trim()
-        window = CatalogWindow.SUBJECT
-        if (next == submitted) refresh++ else submitted = next
         focusManager.clearFocus()
+        if (next.isNotBlank() && initialQuery == null && onOpenBuy == null) {
+            navigator.push(GlobalSearchScreen(next, includeNovelSources = true))
+        } else {
+            window = CatalogWindow.SUBJECT
+            if (next == submitted) refresh++ else submitted = next
+        }
     }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(105.dp), state = gridState,
@@ -210,7 +214,7 @@ data class MangaRelatedDiscoveryScreen(
                     OutlinedTextField(text, { text = it.take(120) }, placeholder = { Text("Search stories") }, singleLine = true,
                         modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
-                        trailingIcon = { IconButton(onClick = submitSearch, enabled = !loading) { Icon(MaterialSymbols.Rounded.Search, "Search stories") } })
+                        trailingIcon = { IconButton(onClick = submitSearch) { Icon(MaterialSymbols.Rounded.Search, "Search stories") } })
                     Spacer(Modifier.width(8.dp))
                     InkPill("Filters") { focusManager.clearFocus(); filtersOpen = true }
                 }
@@ -410,7 +414,7 @@ data class MangaRelatedDiscoveryScreen(
             if (title.subjects.isNotEmpty()) Text(title.subjects.take(8).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
             Text("Open Library listing. Read through your sources or local imports.",
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
-            TextButton(onClick = { navigator.push(GlobalSearchScreen(title.title)); selected = null }) { Text("Find in my sources") }
+            TextButton(onClick = { navigator.push(GlobalSearchScreen(title.title, includeNovelSources = true)); selected = null }) { Text("Find in my sources") }
             TextButton(onClick = { uri.openUri("https://openlibrary.org${title.key}") }) { Text("Provider details") }
             TextButton(enabled = !findingEditions, onClick = { editionRequest++ }) { Text(if (findingEditions) "Checking editions…" else "Editions & buying options") }
             editionError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

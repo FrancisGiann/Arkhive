@@ -352,7 +352,7 @@ private fun MangaScreenSmallImpl(
             lastHandledChapterNavigationNonce = chapterNavigationNonce
             return@LaunchedEffect
         }
-        val firstChapterItem = 5 + if (listItem.firstOrNull() is ChapterList.MissingCount) 1 else 0
+        val firstChapterItem = 4 + if (listItem.firstOrNull() is ChapterList.MissingCount) 1 else 0
         chapterListState.scrollToItem(firstChapterItem)
         lastHandledChapterNavigationNonce = chapterNavigationNonce
     }
@@ -506,20 +506,6 @@ private fun MangaScreenSmallImpl(
                         }
                     }
 
-                    stickyHeader(key = "chapter_page_controls") {
-                        Box(Modifier.fillMaxWidth().background(Ink.Panel).padding(horizontal = 16.dp)) {
-                            ChapterPageControls(
-                                window = chapterWindow,
-                                totalItems = matchingChapters.size,
-                                query = chapterSearch,
-                                onQueryChange = { chapterSearch = it.take(120); chapterPage = 0; chapterNavigationNonce++ },
-                                onPageChange = { chapterPage = it; chapterNavigationNonce++ },
-                                onCurrentPage = currentChapterIndex?.let { index -> { goToChapter(index) } },
-                                onNextUnreadPage = nextUnreadChapterIndex?.let { index -> { goToChapter(index) } },
-                            )
-                        }
-                    }
-
                     sharedChapterItems(
                         manga = state.manga,
                         chapters = listItem,
@@ -534,6 +520,20 @@ private fun MangaScreenSmallImpl(
                         },
                         onChapterSwipe = onChapterSwipe,
                     )
+
+                    item(key = "chapter_page_controls") {
+                        Box(Modifier.fillMaxWidth().background(Ink.Panel).padding(horizontal = 16.dp)) {
+                            ChapterPageControls(
+                                window = chapterWindow,
+                                totalItems = matchingChapters.size,
+                                query = chapterSearch,
+                                onQueryChange = { chapterSearch = it.take(120); chapterPage = 0; chapterNavigationNonce++ },
+                                onPageChange = { chapterPage = it; chapterNavigationNonce++ },
+                                onCurrentPage = currentChapterIndex?.let { index -> { goToChapter(index) } },
+                                onNextUnreadPage = nextUnreadChapterIndex?.let { index -> { goToChapter(index) } },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -667,7 +667,7 @@ fun MangaScreenLargeImpl(
             lastHandledChapterNavigationNonce = chapterNavigationNonce
             return@LaunchedEffect
         }
-        val firstChapterItem = 2 + if (listItem.firstOrNull() is ChapterList.MissingCount) 1 else 0
+        val firstChapterItem = 1 + if (listItem.firstOrNull() is ChapterList.MissingCount) 1 else 0
         chapterListState.scrollToItem(firstChapterItem)
         lastHandledChapterNavigationNonce = chapterNavigationNonce
     }
@@ -815,20 +815,6 @@ fun MangaScreenLargeImpl(
                                 )
                             }
 
-                            stickyHeader(key = "chapter_page_controls") {
-                                Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp)) {
-                                    ChapterPageControls(
-                                        window = chapterWindow,
-                                        totalItems = matchingChapters.size,
-                                        query = chapterSearch,
-                                        onQueryChange = { chapterSearch = it.take(120); chapterPage = 0; chapterNavigationNonce++ },
-                                        onPageChange = { chapterPage = it; chapterNavigationNonce++ },
-                                        onCurrentPage = currentChapterIndex?.let { index -> { goToChapter(index) } },
-                                        onNextUnreadPage = nextUnreadChapterIndex?.let { index -> { goToChapter(index) } },
-                                    )
-                                }
-                            }
-
                             sharedChapterItems(
                                 manga = state.manga,
                                 chapters = listItem,
@@ -843,6 +829,20 @@ fun MangaScreenLargeImpl(
                                 },
                                 onChapterSwipe = onChapterSwipe,
                             )
+
+                            item(key = "chapter_page_controls") {
+                                Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp)) {
+                                    ChapterPageControls(
+                                        window = chapterWindow,
+                                        totalItems = matchingChapters.size,
+                                        query = chapterSearch,
+                                        onQueryChange = { chapterSearch = it.take(120); chapterPage = 0; chapterNavigationNonce++ },
+                                        onPageChange = { chapterPage = it; chapterNavigationNonce++ },
+                                        onCurrentPage = currentChapterIndex?.let { index -> { goToChapter(index) } },
+                                        onNextUnreadPage = nextUnreadChapterIndex?.let { index -> { goToChapter(index) } },
+                                    )
+                                }
+                            }
                         }
                     }
                 },
