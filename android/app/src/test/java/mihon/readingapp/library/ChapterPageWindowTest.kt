@@ -84,4 +84,32 @@ class ChapterPageWindowTest {
         assertEquals(true, replacementKey.matches(replacementRows))
         assertEquals(false, replacementKey.matches(oldRows))
     }
+
+    @Test
+    fun `selection changes retain current rows during chapter search`() {
+        data class Row(val id: Long, val selected: Boolean = false)
+
+        val original = (1L..200L).map { Row(it) }
+        val selected = original.map { if (it.id == 150L) it.copy(selected = true) else it }
+        val matches = ChapterSearchMatches(ChapterListIdentity(original), "chapter", (100L..200L).toSet())
+
+        assertEquals(selected, chapterSearchRows(selected, "", null) { it.id })
+        val visible = chapterSearchRows(selected, "chapter", matches) { it.id }
+        assertEquals((100L..200L).toList(), visible.map { it.id })
+        assertTrue(visible.first { it.id == 150L }.selected)
+
+        val cleared = selected.map { it.copy(selected = false) }
+        assertEquals(false, chapterSearchRows(cleared, "chapter", matches) { it.id }.first { it.id == 150L }.selected)
+        assertEquals(emptyList<Row>(), chapterSearchRows(cleared, "different", matches) { it.id })
+        assertEquals(emptyList<Row>(), chapterSearchRows(cleared, "chapter", null) { it.id })
+    }
+
+    @Test
+    fun `retained search results follow current row order and omit removed chapters`() {
+        val original = listOf(1L, 2L, 3L)
+        val matches = ChapterSearchMatches(ChapterListIdentity(original), "chapter", original.toSet())
+        val updated = listOf(3L, 1L, 4L)
+
+        assertEquals(listOf(3L, 1L), chapterSearchRows(updated, "chapter", matches) { it })
+    }
 }

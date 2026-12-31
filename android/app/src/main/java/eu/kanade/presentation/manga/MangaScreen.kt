@@ -8,6 +8,8 @@ import mihon.readingapp.discovery.MangaDiscoveryPolicy
 import mihon.readingapp.library.chapterPageWindow
 import mihon.readingapp.library.CHAPTER_LIST_PAGE_SIZE
 import mihon.readingapp.library.ChapterListIdentity
+import mihon.readingapp.library.ChapterSearchMatches
+import mihon.readingapp.library.chapterSearchRows
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.tachiyomi.ui.home.HomeScreen
@@ -311,21 +313,23 @@ private fun MangaScreenSmallImpl(
     var lastHandledChapterNavigationNonce by remember(state.manga.id) { mutableIntStateOf(chapterNavigationNonce) }
     val chapters = state.processedChapters
     val chapterListIdentity = ChapterListIdentity(chapters)
-    val chapterSearchResult by produceState(
-        initialValue = Triple(
-            chapterListIdentity,
-            if (chapterSearch.isBlank()) chapterSearch else null,
-            if (chapterSearch.isBlank()) chapters else emptyList(),
-        ),
-        chapterListIdentity,
-        chapterSearch,
-    ) {
-        val query = chapterSearch
-        val matched = withContext(Dispatchers.Default) { state.matchingChapterItems(query) }
-        value = Triple(chapterListIdentity, query, matched)
+    val query = chapterSearch
+    val chapterSearchResult = if (query.isBlank()) {
+        null
+    } else {
+        val result by produceState<ChapterSearchMatches?>(null, chapterListIdentity, query) {
+            val ids = withContext(Dispatchers.Default) {
+                state.matchingChapterItems(query).mapTo(HashSet()) { it.id }
+            }
+            value = ChapterSearchMatches(chapterListIdentity, query, ids)
+        }
+        result
     }
-    val chapterSearchReady = chapterSearchResult.first.matches(chapters) && chapterSearchResult.second == chapterSearch
-    val matchingChapters = if (chapterSearchReady) chapterSearchResult.third else emptyList()
+    val chapterSearchReady = query.isBlank() ||
+        (chapterSearchResult?.snapshot?.matches(chapters) == true && chapterSearchResult.query == query)
+    val matchingChapters = remember(chapterListIdentity, query, chapterSearchResult) {
+        chapterSearchRows(chapters, query, chapterSearchResult) { it.id }
+    }
     val chapterWindow = chapterPageWindow(matchingChapters.size, chapterPage)
     val listItem = remember(state, matchingChapters, chapterWindow, chapterSearch) {
         state.chapterListItemsForPage(
@@ -626,21 +630,23 @@ fun MangaScreenLargeImpl(
     var lastHandledChapterNavigationNonce by remember(state.manga.id) { mutableIntStateOf(chapterNavigationNonce) }
     val chapters = state.processedChapters
     val chapterListIdentity = ChapterListIdentity(chapters)
-    val chapterSearchResult by produceState(
-        initialValue = Triple(
-            chapterListIdentity,
-            if (chapterSearch.isBlank()) chapterSearch else null,
-            if (chapterSearch.isBlank()) chapters else emptyList(),
-        ),
-        chapterListIdentity,
-        chapterSearch,
-    ) {
-        val query = chapterSearch
-        val matched = withContext(Dispatchers.Default) { state.matchingChapterItems(query) }
-        value = Triple(chapterListIdentity, query, matched)
+    val query = chapterSearch
+    val chapterSearchResult = if (query.isBlank()) {
+        null
+    } else {
+        val result by produceState<ChapterSearchMatches?>(null, chapterListIdentity, query) {
+            val ids = withContext(Dispatchers.Default) {
+                state.matchingChapterItems(query).mapTo(HashSet()) { it.id }
+            }
+            value = ChapterSearchMatches(chapterListIdentity, query, ids)
+        }
+        result
     }
-    val chapterSearchReady = chapterSearchResult.first.matches(chapters) && chapterSearchResult.second == chapterSearch
-    val matchingChapters = if (chapterSearchReady) chapterSearchResult.third else emptyList()
+    val chapterSearchReady = query.isBlank() ||
+        (chapterSearchResult?.snapshot?.matches(chapters) == true && chapterSearchResult.query == query)
+    val matchingChapters = remember(chapterListIdentity, query, chapterSearchResult) {
+        chapterSearchRows(chapters, query, chapterSearchResult) { it.id }
+    }
     val chapterWindow = chapterPageWindow(matchingChapters.size, chapterPage)
     val listItem = remember(state, matchingChapters, chapterWindow, chapterSearch) {
         state.chapterListItemsForPage(

@@ -26,6 +26,28 @@ class ChapterListIdentity(private val snapshot: Any) {
     override fun hashCode(): Int = System.identityHashCode(snapshot)
 }
 
+/** Search membership is independent of transient row state such as selection. */
+data class ChapterSearchMatches(
+    val snapshot: ChapterListIdentity,
+    val query: String,
+    val ids: Set<Long>,
+)
+
+/**
+ * Keep the last results for the same query visible while a new snapshot is searched.
+ * Resolve them against the current rows so selection and download state stay live.
+ */
+fun <T> chapterSearchRows(
+    chapters: List<T>,
+    query: String,
+    matches: ChapterSearchMatches?,
+    idOf: (T) -> Long,
+): List<T> = when {
+    query.isBlank() -> chapters
+    matches == null || matches.query != query -> emptyList()
+    else -> chapters.filter { idOf(it) in matches.ids }
+}
+
 const val CHAPTER_LIST_PAGE_SIZE = 100
 
 fun chapterPageWindow(itemCount: Int, requestedPageIndex: Int, pageSize: Int = CHAPTER_LIST_PAGE_SIZE): ChapterPageWindow {
