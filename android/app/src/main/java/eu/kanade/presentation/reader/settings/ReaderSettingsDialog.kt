@@ -1,69 +1,50 @@
 package eu.kanade.presentation.reader.settings
 
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.DialogWindowProvider
-import eu.kanade.presentation.components.TabbedDialog
-import eu.kanade.presentation.components.TabbedDialogPaddings
+import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
-import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.i18n.stringResource
+import mihon.readingapp.design.ReaderSettingsSection
+import mihon.readingapp.design.ReaderSettingsSheet
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReaderSettingsDialog(
-    onDismissRequest: () -> Unit,
-    onShowMenus: () -> Unit,
-    onHideMenus: () -> Unit,
     viewModel: ReaderSettingsViewModel,
+    bookmarked: Boolean,
+    canGoPrevious: Boolean,
+    canGoNext: Boolean,
+    onDismiss: () -> Unit,
+    onSectionChanged: (ReaderSettingsSection) -> Unit,
+    onBookmark: () -> Unit,
+    onPreviousChapter: () -> Unit,
+    onNextChapter: () -> Unit,
+    onAutoRead: () -> Unit,
+    onAdvancedControls: () -> Unit,
 ) {
-    val tabTitles = listOf(
-        stringResource(MR.strings.pref_category_reading_mode),
-        stringResource(MR.strings.pref_category_general),
-        stringResource(MR.strings.custom_filter),
-    )
-    val pagerState = rememberPagerState { tabTitles.size }
-
-    BoxWithConstraints {
-        TabbedDialog(
-            modifier = Modifier.heightIn(max = maxHeight * 0.75f),
-            onDismissRequest = {
-                onDismissRequest()
-                onShowMenus()
-            },
-            tabTitles = tabTitles,
-            pagerState = pagerState,
-        ) { page ->
-            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-
-            LaunchedEffect(pagerState.currentPage) {
-                if (pagerState.currentPage == 2) {
-                    window?.setDimAmount(0f)
-                    onHideMenus()
-                } else {
-                    window?.setDimAmount(0.5f)
-                    onShowMenus()
+    ReaderSettingsSheet(onDismiss = onDismiss, onSectionChanged = onSectionChanged, previewDisplay = true) { section ->
+        when (section) {
+            ReaderSettingsSection.LAYOUT -> {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onPreviousChapter, enabled = canGoPrevious) { Text("Previous chapter") }
+                    TextButton(onClick = onNextChapter, enabled = canGoNext) { Text("Next chapter") }
+                    TextButton(onClick = onBookmark) { Text(if (bookmarked) "Remove bookmark" else "Bookmark chapter") }
+                    TextButton(onClick = onAutoRead) { Text("Auto read") }
+                    TextButton(onClick = onAdvancedControls) { Text("Advanced controls") }
                 }
+                HorizontalDivider()
+                ReadingModePage(viewModel)
             }
-
-            Column(
-                modifier = Modifier
-                    .padding(vertical = TabbedDialogPaddings.Vertical)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                when (page) {
-                    0 -> ReadingModePage(viewModel)
-                    1 -> GeneralPage(viewModel)
-                    2 -> ColorFilterPage(viewModel)
-                }
+            ReaderSettingsSection.GESTURES -> ReaderGesturesPage(viewModel)
+            ReaderSettingsSection.DISPLAY -> {
+                GeneralPage(viewModel)
+                HorizontalDivider()
+                ColorFilterPage(viewModel)
             }
         }
     }

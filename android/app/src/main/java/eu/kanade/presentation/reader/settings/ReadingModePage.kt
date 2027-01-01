@@ -70,15 +70,6 @@ private fun ColumnScope.PagerViewerSettings(viewModel: ReaderSettingsViewModel) 
     HeadingItem(MR.strings.pager_viewer)
     CheckboxItem(label = "Smart long-page fit", pref = viewModel.preferences.smartLongPageFit)
 
-    val navigationModePager by viewModel.preferences.navigationModePager.collectAsState()
-    val pagerNavInverted by viewModel.preferences.pagerNavInverted.collectAsState()
-    TapZonesItems(
-        selected = navigationModePager,
-        onSelect = viewModel.preferences.navigationModePager::set,
-        invertMode = pagerNavInverted,
-        onSelectInvertMode = viewModel.preferences.pagerNavInverted::set,
-    )
-
     val imageScaleType by viewModel.preferences.imageScaleType.collectAsState()
     SettingsChipRow(MR.strings.pref_image_scale_type) {
         ReaderPreferences.ImageScaleType.mapIndexed { index, it ->
@@ -109,11 +100,6 @@ private fun ColumnScope.PagerViewerSettings(viewModel: ReaderSettingsViewModel) 
     CheckboxItem(
         label = stringResource(MR.strings.pref_landscape_zoom),
         pref = viewModel.preferences.landscapeZoom,
-    )
-
-    CheckboxItem(
-        label = stringResource(MR.strings.pref_navigate_pan),
-        pref = viewModel.preferences.navigateToPan,
     )
 
     val dualPageSplitPaged by viewModel.preferences.dualPageSplitPaged.collectAsState()
@@ -154,15 +140,6 @@ private fun ColumnScope.WebtoonViewerSettings(viewModel: ReaderSettingsViewModel
     }) { Text("Use full available width") }
     Text("This removes layout side padding and prevents zooming out below width-fit. Borders inside an image remain unless you enable Crop borders.",
         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-
-    val navigationModeWebtoon by viewModel.preferences.navigationModeWebtoon.collectAsState()
-    val webtoonNavInverted by viewModel.preferences.webtoonNavInverted.collectAsState()
-    TapZonesItems(
-        selected = navigationModeWebtoon,
-        onSelect = viewModel.preferences.navigationModeWebtoon::set,
-        invertMode = webtoonNavInverted,
-        onSelectInvertMode = viewModel.preferences.webtoonNavInverted::set,
-    )
 
     val webtoonSidePadding by viewModel.preferences.webtoonSidePadding.collectAsState()
     SliderItem(
@@ -208,13 +185,36 @@ private fun ColumnScope.WebtoonViewerSettings(viewModel: ReaderSettingsViewModel
     }
 
     CheckboxItem(
-        label = stringResource(MR.strings.pref_double_tap_zoom),
-        pref = viewModel.preferences.webtoonDoubleTapZoomEnabled,
-    )
-    CheckboxItem(
         label = stringResource(MR.strings.pref_webtoon_disable_zoom_out),
         pref = viewModel.preferences.webtoonDisableZoomOut,
     )
+}
+
+@Composable
+internal fun ColumnScope.ReaderGesturesPage(viewModel: ReaderSettingsViewModel) {
+    val viewer by viewModel.viewerFlow.collectAsState()
+    if (viewer is WebtoonViewer) {
+        WebtoonTapZones(viewModel)
+        CheckboxItem(label = stringResource(MR.strings.pref_double_tap_zoom), pref = viewModel.preferences.webtoonDoubleTapZoomEnabled)
+    } else {
+        PagerTapZones(viewModel)
+        CheckboxItem(label = stringResource(MR.strings.pref_navigate_pan), pref = viewModel.preferences.navigateToPan)
+    }
+    CheckboxItem(label = stringResource(MR.strings.pref_read_with_long_tap), pref = viewModel.preferences.readWithLongTap)
+}
+
+@Composable
+private fun ColumnScope.PagerTapZones(viewModel: ReaderSettingsViewModel) {
+    val selected by viewModel.preferences.navigationModePager.collectAsState()
+    val inverted by viewModel.preferences.pagerNavInverted.collectAsState()
+    TapZonesItems(selected, viewModel.preferences.navigationModePager::set, inverted, viewModel.preferences.pagerNavInverted::set)
+}
+
+@Composable
+private fun ColumnScope.WebtoonTapZones(viewModel: ReaderSettingsViewModel) {
+    val selected by viewModel.preferences.navigationModeWebtoon.collectAsState()
+    val inverted by viewModel.preferences.webtoonNavInverted.collectAsState()
+    TapZonesItems(selected, viewModel.preferences.navigationModeWebtoon::set, inverted, viewModel.preferences.webtoonNavInverted::set)
 }
 
 @Composable

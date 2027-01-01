@@ -19,7 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.flow.collect
 
-/** Shared reader scrubber. Callers preview locally and seek only when the gesture finishes. */
+/** Shared reader scrubber. Callers preview during the gesture and commit on release. */
 @Composable
 fun ReaderSeekSlider(
     progress: Float,

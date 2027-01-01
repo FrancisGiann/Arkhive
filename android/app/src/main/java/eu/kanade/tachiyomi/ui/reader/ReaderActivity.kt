@@ -73,6 +73,7 @@ import eu.kanade.presentation.reader.ReadingModeSelectDialog
 import eu.kanade.presentation.reader.appbars.ReaderAppBars
 import eu.kanade.presentation.reader.components.ChapterNavigatorType
 import eu.kanade.presentation.reader.settings.ReaderSettingsDialog
+import mihon.readingapp.design.ReaderSettingsSection
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.coil.ImageDecoder
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
@@ -87,7 +88,6 @@ import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Error
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Success
 import eu.kanade.tachiyomi.ui.reader.automation.ReaderAutomationController
 import eu.kanade.tachiyomi.ui.reader.automation.ReaderAutomationControls
-import eu.kanade.tachiyomi.ui.reader.automation.ReaderAutomationStripControl
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import eu.kanade.tachiyomi.ui.reader.automation.ReaderAutomationPause
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
@@ -313,6 +313,7 @@ class ReaderActivity : BaseActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     private fun ReaderActivityBinding.setComposeOverlay(): Unit = composeOverlay.setComposeContent {
         var autoOptionsVisible by remember { mutableStateOf(false) }
+        var tools by remember { mutableStateOf(false) }
         val state by viewModel.state.collectAsState()
         val showPageNumber by readerPreferences.showPageNumber.collectAsState()
         val settingsviewModel = remember {
@@ -337,7 +338,17 @@ class ReaderActivity : BaseActivity() {
 
             ContentOverlay(state = state)
 
-            AppBars(state = state, onAuto = { readerAutomation.pause(); autoOptionsVisible = true })
+            AppBars(
+                state = state,
+                tools = tools,
+                onTools = { tools = it },
+                onSettings = { readerAutomation.pause(); viewModel.openSettingsDialog() },
+            )
+        }
+
+        fun closeSettings() {
+            viewModel.closeDialog()
+            setMenuVisibility(true)
         }
 
         if (autoOptionsVisible) ModalBottomSheet(
@@ -392,10 +403,17 @@ class ReaderActivity : BaseActivity() {
             }
             is ReaderViewModel.Dialog.Settings -> {
                 ReaderSettingsDialog(
-                    onDismissRequest = onDismissRequest,
-                    onShowMenus = { setMenuVisibility(true) },
-                    onHideMenus = { setMenuVisibility(false) },
                     viewModel = settingsviewModel,
+                    bookmarked = state.bookmarked,
+                    canGoPrevious = state.viewerChapters?.prevChapter != null,
+                    canGoNext = state.viewerChapters?.nextChapter != null,
+                    onDismiss = ::closeSettings,
+                    onSectionChanged = { setMenuVisibility(it != ReaderSettingsSection.DISPLAY) },
+                    onBookmark = viewModel::toggleChapterBookmark,
+                    onPreviousChapter = { closeSettings(); loadPreviousChapter() },
+                    onNextChapter = { closeSettings(); loadNextChapter() },
+                    onAutoRead = { closeSettings(); readerAutomation.pause(); autoOptionsVisible = true },
+                    onAdvancedControls = { closeSettings(); tools = true },
                 )
             }
             is ReaderViewModel.Dialog.ReadingModeSelect -> {
@@ -599,8 +617,12 @@ class ReaderActivity : BaseActivity() {
     }
 
     @Composable
-    fun AppBars(state: ReaderViewModel.State, onAuto:()->Unit) {
-        var tools by remember { mutableStateOf(false) }
+    fun AppBars(
+        state: ReaderViewModel.State,
+        tools: Boolean,
+        onTools: (Boolean) -> Unit,
+        onSettings: () -> Unit,
+    ) {
         val controlsVisible = state.menuVisible && !tools
         val currentThemeCanvasBackground = MaterialTheme.colorScheme.background.toArgb()
         androidx.compose.runtime.SideEffect {
@@ -617,8 +639,7 @@ class ReaderActivity : BaseActivity() {
                 title=state.manga?.title.orEmpty().substringBefore(" · Original demo"),
                 chapter=state.currentChapter?.chapter?.name.orEmpty().substringBefore(" · Original demo"),
                 strip=state.viewer is WebtoonViewer,rtl=state.viewer is R2LPagerViewer,
-                page=state.currentPage,total=state.totalPages,bookmarked=state.bookmarked,
-                nextChapter=state.viewerChapters?.nextChapter!=null,previousChapter=state.viewerChapters?.prevChapter!=null,
+                page=state.currentPage,total=state.totalPages,
                 onBack=onBackPressedDispatcher::onBackPressed,
                 onForward = { stepChromePage(1) },
                 onBackward = { stepChromePage(-1) },
@@ -636,22 +657,13 @@ class ReaderActivity : BaseActivity() {
                         if (viewModel.state.value.currentChapter?.chapter?.id == id) moveToPageIndex(0)
                     }
                 },
-                onMode=viewModel::openReadingModeSelectDialog,onTools={tools=true},onBookmark=viewModel::toggleChapterBookmark,onAuto=onAuto,
-                onNextChapter=::loadNextChapter,onPreviousChapter=::loadPreviousChapter,
+                onSettings = onSettings,
                 onTopSize={quietReaderTop=it;updateQuietReaderBounds()},onBottomSize={quietReaderBottom=it;updateQuietReaderBounds()},
-                autoReadControl={
-                    ReaderAutomationStripControl(
-                        state=readerAutomation.uiState,
-                        canStart=state.currentChapter!=null && state.viewer!=null,
-                        onStart={readerAutomation.start();if(readerAutomation.uiState.running) hideMenu()},
-                        onPause={readerAutomation.pause()},
-                        modifier=Modifier.fillMaxWidth(),
-                    )
-                })
+            )
             return
         }
         Box(Modifier.fillMaxSize()) {
-            TextButton(onClick={tools=false},modifier=Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top=72.dp,end=12.dp)) {Text("Simple controls")}
+            TextButton(onClick={onTools(false)},modifier=Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top=72.dp,end=12.dp)) {Text("Simple controls")}
         }
 
         val isHttpSource = state.source is HttpSource
@@ -718,7 +730,7 @@ class ReaderActivity : BaseActivity() {
                 menuToggleToast?.cancel()
                 menuToggleToast = toast(if (enabled) MR.strings.on else MR.strings.off)
             },
-            onClickSettings = viewModel::openSettingsDialog,
+            onClickSettings = onSettings,
         )
     }
 

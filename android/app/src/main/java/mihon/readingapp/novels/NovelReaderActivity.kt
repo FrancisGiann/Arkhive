@@ -28,7 +28,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,7 +45,10 @@ import kotlinx.coroutines.*
 import mihon.app.di.appGraph
 import mihon.readingapp.books.BookAutoController
 import mihon.readingapp.design.Ink
-import mihon.readingapp.design.ReaderSeekSlider
+import mihon.readingapp.design.ReaderPageControlBar
+import mihon.readingapp.design.ReaderSettingsSection
+import mihon.readingapp.design.ReaderSettingsSheet
+import mihon.readingapp.design.ReadingRoomSelector
 import mihon.readingapp.design.SharedTextAppearancePanel
 import mihon.readingapp.design.SharedTextAppearancePreview
 import mihon.readingapp.settings.InkSettingsTheme
@@ -57,9 +59,7 @@ import mihon.readingapp.novels.lnreader.LnReaderUnapprovedSourceOriginException
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ArrowBack
 import mihon.icons.materialsymbols.automirroredrounded.FormatListBulleted
-import mihon.icons.materialsymbols.rounded.Bookmark
-import mihon.icons.materialsymbols.rounded.KeyboardArrowLeft
-import mihon.icons.materialsymbols.rounded.KeyboardArrowRight
+import mihon.icons.materialsymbols.rounded.Settings
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
@@ -547,6 +547,27 @@ class NovelReaderActivity : BaseActivity() {
         } else web.scrollTo(0, next)
         return if(next == end && pixels > 0 && !animate) ReaderAutoAdvanceResult.CHAPTER_END else ReaderAutoAdvanceResult.ADVANCED
     }
+
+    private fun stepFromChrome(direction: Int) {
+        if (!ready || viewportReflowPending || pageDragActive || sliderOrigin != null || typographyPreviewProgress != null) return
+        auto.pause()
+        autoStepScroller.cancel()
+        if (pagedLayout) {
+            advancePageWithinChapter(direction, animate = false)
+        } else {
+            advance((web.height * .75f * direction).toInt(), animate = false)
+        }
+    }
+
+    private fun toggleChapterBookmark() {
+        val chapter = current ?: return
+        lifecycleScope.launch {
+            repository.bookmark(chapter.id, !chapter.bookmark)
+            val updated = chapter.copy(bookmark = !chapter.bookmark)
+            if (current?.id == chapter.id) current = current?.copy(bookmark = updated.bookmark)
+            chapters = chapters.map { if (it.id == chapter.id) updated else it }
+        }
+    }
     private fun pageStridePx():Int {
         return web.width.coerceAtLeast(1)
     }
@@ -914,11 +935,15 @@ class NovelReaderActivity : BaseActivity() {
                     }
                     if (canReturnToPriorPosition()) TextButton(onClick = ::returnToPriorPosition,
                         colors = ButtonDefaults.textButtonColors(contentColor = ink)) { Text("Return", fontSize = 11.sp) }
-                    TextButton(onClick={
+                    IconButton(onClick = { contents = true; auto.pause() }, enabled = ready) {
+                        Icon(MaterialSymbols.AutoMirroredRounded.FormatListBulleted, "Contents")
+                    }
+                    IconButton(onClick = {
                         if (typographyPreviewProgress != null) finishTypographyPreview()
-                        options = true; auto.pause()
-                    }, colors=ButtonDefaults.textButtonColors(contentColor=ink)) {
-                        Text("Aa", fontFamily=androidx.compose.ui.text.font.FontFamily.Serif, fontSize=22.sp)
+                        options = true
+                        auto.pause()
+                    }) {
+                        Icon(MaterialSymbols.Rounded.Settings, "Reader settings")
                     }
                 }
                 HorizontalDivider(color=ink.copy(alpha=.12f))
@@ -966,11 +991,9 @@ class NovelReaderActivity : BaseActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable private fun Footer() {
-        val compact = LocalConfiguration.current.screenHeightDp < 480
         val palette = remember(appearanceVersion, novel?.id, dark) { readerPalette() }
         val paper = Color(palette.paper)
         val ink = Color(palette.text)
-        val footerSurface = Color(androidx.core.graphics.ColorUtils.blendARGB(palette.paper, palette.text, .08f))
         LaunchedEffect(palette.paper) {
             WindowInsetsControllerCompat(window, window.decorView).apply {
                 isAppearanceLightStatusBars = paper.luminance() > .5f
@@ -985,85 +1008,26 @@ class NovelReaderActivity : BaseActivity() {
                         var seekPreview by remember(current?.id) { mutableStateOf<Float?>(null) }
                         val displayedPercent = ((seekPreview ?: (chapterPercent / 100f)) * 100)
                             .roundToInt().coerceIn(0, 100)
-                        Column(
-                            Modifier.fillMaxWidth().background(paper)
-                                .padding(horizontal = 24.dp, vertical = if (compact) 4.dp else 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 12.dp),
-                        ) {
-                            ReaderSeekSlider(
-                                progress = seekPreview ?: (chapterPercent / 100f),
-                                onPreview = {
-                                    seekPreview = it
-                                    previewSlider(it)
-                                },
-                                onCommit = {
-                                    seekPreview = null
-                                    finishSlider(cancel = false)
-                                },
-                                onCancel = {
-                                    seekPreview = null
-                                    finishSlider(cancel = true)
-                                },
-                                enabled = ready && !viewportReflowPending && !pageDragActive &&
-                                    typographyPreviewProgress == null && (if (pagedLayout) web.endX() else web.end()) > 0,
-                                description = "Seek chapter progress",
-                                activeColor = ink,
-                                trackColor = ink.copy(alpha = .16f),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Chapter ${(index + 1).coerceAtLeast(0)} of ${chapters.size}", fontSize = 12.sp, color = ink.copy(alpha = .68f))
-                                Text("$displayedPercent%", fontSize = 12.sp, color = ink.copy(alpha = .68f),
-                                    modifier = Modifier.semantics { contentDescription = "Chapter progress, $displayedPercent percent" })
-                            }
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(footerSurface).heightIn(min = 56.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                            ) {
-                                IconButton(enabled = ready && index > 0, onClick = { auto.pause(); open(chapters[index - 1], deliberateJump = true) }) {
-                                    Icon(MaterialSymbols.Rounded.KeyboardArrowLeft, "Previous chapter")
-                                }
-                                TextButton(enabled = ready, onClick = { contents = true; auto.pause() },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = ink)) {
-                                    Icon(MaterialSymbols.AutoMirroredRounded.FormatListBulleted, null, Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Contents", fontSize = 13.sp)
-                                }
-                                IconButton(
-                                    enabled = ready,
-                                    modifier = Modifier.clip(CircleShape)
-                                        .background(if (current?.bookmark == true) ink.copy(alpha = .16f) else Color.Transparent)
-                                        .semantics { stateDescription = if (current?.bookmark == true) "Bookmarked" else "Not bookmarked" },
-                                    onClick = {
-                                        auto.pause()
-                                        val chapter = current ?: return@IconButton
-                                        lifecycleScope.launch {
-                                            repository.bookmark(chapter.id, !chapter.bookmark)
-                                            current = chapter.copy(bookmark = !chapter.bookmark)
-                                            chapters = chapters.map { if (it.id == chapter.id) current!! else it }
-                                        }
-                                    },
-                                ) {
-                                    Icon(
-                                        MaterialSymbols.Rounded.Bookmark,
-                                        if (current?.bookmark == true) "Remove bookmark" else "Bookmark",
-                                        tint = if (current?.bookmark == true) ink else ink.copy(alpha = .72f),
-                                    )
-                                }
-                                IconButton(enabled = ready && index >= 0 && index < chapters.lastIndex, onClick = {
-                                    auto.pause(); open(chapters[index + 1], deliberateJump = true)
-                                }) {
-                                    Icon(MaterialSymbols.Rounded.KeyboardArrowRight, "Next chapter")
-                                }
-                            }
-                            if (!compact) {
-                                ReaderAutomationStripControl(
-                                    auto.state, ready, ::startAutomationFromSheet, { auto.pause() },
-                                    Modifier.fillMaxWidth(), statusColor = ink,
-                                )
-                            }
-                        }
+                        val canSeek = ready && !viewportReflowPending && !pageDragActive &&
+                            typographyPreviewProgress == null && (if (pagedLayout) web.endX() else web.end()) > 0
+                        ReaderPageControlBar(
+                            progress = seekPreview ?: (chapterPercent / 100f),
+                            label = "Chapter ${(index + 1).coerceAtLeast(0)} of ${chapters.size} · $displayedPercent%",
+                            enabled = canSeek,
+                            seekEnabled = canSeek,
+                            vertical = !pagedLayout,
+                            rtl = false,
+                            description = "Seek chapter progress",
+                            activeColor = ink,
+                            trackColor = ink.copy(alpha = .16f),
+                            labelColor = ink.copy(alpha = .68f),
+                            onPreview = { seekPreview = it; previewSlider(it) },
+                            onCommit = { seekPreview = null; finishSlider(cancel = false) },
+                            onCancel = { seekPreview = null; finishSlider(cancel = true) },
+                            onBackward = { stepFromChrome(-1) },
+                            onForward = { stepFromChrome(1) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                        )
                     } else {
                         Row(
                             Modifier.fillMaxWidth().background(paper)
@@ -1097,30 +1061,68 @@ class NovelReaderActivity : BaseActivity() {
                 onContinuousTransition=if(canSwitchToContinuousScroll()) ::switchToContinuousScroll else null,
                 timedStepDescription=if(pagedLayout) "Turns one full page. Chapter boundaries pause playback." else "Moves three quarters of the visible screen. Chapter boundaries pause playback.")
         }
-        if(options) AlertDialog(onDismissRequest={finishTypographyPreview();options=false},title={Text("Reading layout & appearance")},text={Column(Modifier.heightIn(max=440.dp)) {
-            SharedTextAppearancePreview(font, lineSpacing, pageMargin, palette)
-            Column(Modifier.heightIn(max=330.dp).verticalScroll(rememberScrollState())) {
-                SharedTextAppearancePanel(
-                    layout=readingLayout,
-                    onLayoutSelected=::selectReadingLayout,
-                    fontPercent=font,
-                    onFontPreview=::previewFontSize,
-                    onFontSettled=::finishTypographyPreview,
-                    lineHeight=lineSpacing,
-                    onLineHeightPreview=::previewLineSpacing,
-                    onLineHeightSettled=::finishTypographyPreview,
-                    margins=pageMargin,
-                    onMarginsPreview=::previewPageMargin,
-                    onMarginsSettled=::finishTypographyPreview,
-                    effectiveRoom=palette,
-                    onRoomSelected=::selectReadingRoom,
-                    supportsLayout=true,
-                )
-                TextButton(onClick={finishTypographyPreview();options=false;automation=true;auto.pause()}, modifier=Modifier.fillMaxWidth()) {
-                    Text("Auto read")
+        if (options) {
+            ReaderSettingsSheet(
+                onDismiss = { finishTypographyPreview(); options = false },
+                containerColor = paper,
+                contentColor = ink,
+            ) { section ->
+                when (section) {
+                    ReaderSettingsSection.LAYOUT -> {
+                        val chapterIndex = chapters.indexOfFirst { it.id == current?.id }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(
+                                enabled = ready && chapterIndex > 0,
+                                onClick = {
+                                    finishTypographyPreview()
+                                    options = false
+                                    open(chapters[chapterIndex - 1], deliberateJump = true)
+                                },
+                            ) { Text("Previous chapter") }
+                            TextButton(
+                                enabled = ready && chapterIndex >= 0 && chapterIndex < chapters.lastIndex,
+                                onClick = {
+                                    finishTypographyPreview()
+                                    options = false
+                                    open(chapters[chapterIndex + 1], deliberateJump = true)
+                                },
+                            ) { Text("Next chapter") }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(onClick = {
+                                finishTypographyPreview(); options = false; automation = true; auto.pause()
+                            }) { Text("Auto read") }
+                            TextButton(onClick = ::toggleChapterBookmark, enabled = ready && current != null) {
+                                Text(if (current?.bookmark == true) "Remove bookmark" else "Bookmark")
+                            }
+                        }
+                        SharedTextAppearancePreview(font, lineSpacing, pageMargin, palette)
+                        SharedTextAppearancePanel(
+                            layout = readingLayout,
+                            onLayoutSelected = ::selectReadingLayout,
+                            fontPercent = font,
+                            onFontPreview = ::previewFontSize,
+                            onFontSettled = ::finishTypographyPreview,
+                            lineHeight = lineSpacing,
+                            onLineHeightPreview = ::previewLineSpacing,
+                            onLineHeightSettled = ::finishTypographyPreview,
+                            margins = pageMargin,
+                            onMarginsPreview = ::previewPageMargin,
+                            onMarginsSettled = ::finishTypographyPreview,
+                            effectiveRoom = palette,
+                            onRoomSelected = ::selectReadingRoom,
+                            supportsLayout = true,
+                            supportsRoom = false,
+                        )
+                    }
+                    ReaderSettingsSection.GESTURES -> {
+                        Text("Tap the left or right edge to move backward or forward. Tap the center to show or hide controls.")
+                        Text(if (pagedLayout) "Swipe horizontally to turn pages." else "Scroll vertically to read.")
+                    }
+                    ReaderSettingsSection.DISPLAY -> ReadingRoomSelector(palette, ::selectReadingRoom)
                 }
             }
-        }},confirmButton={TextButton(onClick={finishTypographyPreview();options=false}){Text("Done")}})
+        }
         if(contents) AlertDialog(onDismissRequest={contents=false},title={
             val count = novel?.totalChapters
             Text(if (count != null) pluralStringResource(MR.plurals.manga_num_chapters, count, count) else stringResource(MR.strings.chapters))

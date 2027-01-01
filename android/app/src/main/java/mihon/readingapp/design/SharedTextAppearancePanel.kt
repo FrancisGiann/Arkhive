@@ -69,6 +69,7 @@ internal fun SharedTextAppearancePanel(
     supportsLayout: Boolean,
     supportsLineHeight: Boolean = true,
     supportsMargins: Boolean = true,
+    supportsRoom: Boolean = true,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (supportsLayout) {
@@ -114,15 +115,20 @@ internal fun SharedTextAppearancePanel(
             )
         }
 
-        Text("Reading paper · ${effectiveRoom.label}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            ReadingRoom.values().forEach { room ->
-                FilterChip(
-                    selected = room == effectiveRoom,
-                    onClick = { onRoomSelected(room) },
-                    label = { Text(room.label, maxLines = 1) },
-                )
-            }
+        if (supportsRoom) ReadingRoomSelector(effectiveRoom, onRoomSelected)
+    }
+}
+
+@Composable
+internal fun ReadingRoomSelector(effectiveRoom: ReadingRoom, onRoomSelected: (ReadingRoom) -> Unit) {
+    Text("Reading paper · ${effectiveRoom.label}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        ReadingRoom.values().forEach { room ->
+            FilterChip(
+                selected = room == effectiveRoom,
+                onClick = { onRoomSelected(room) },
+                label = { Text(room.label, maxLines = 1) },
+            )
         }
     }
 }
